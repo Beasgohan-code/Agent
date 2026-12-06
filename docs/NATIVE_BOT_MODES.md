@@ -1421,3 +1421,18 @@ states, broader help/navigation and other modules command by command. Delegated
 admin/subscription controls and combined-runtime batch ownership transfer remain
 functional gaps, not UI polish completed by this change. This pass does not claim
 all screens/buttons/commands have been reviewed or made perfect.
+
+### Coherent UI/workflow rewrite plan
+
+User requested a planned, logic-wise UI and broader workflow rewrite instead of
+piecemeal polish. Added docs/UI_WORKFLOW_REWRITE.md: information architecture,
+shared screen/state contracts, callback/authorization boundaries, sequential
+journeys, acceptance gates and explicit pending functional/visual gaps. Reuse
+existing builders/services rather than installing a parallel renderer or changing
+storage/permissions for aesthetics. Initial review identifies stale Linkshare
+profile copy and worker home command-summary clutter; not claimed fixed here.
+
+This is a documentation-only planning slice: no runtime code changed, so full
+suites were not rerun and no live UI validation is claimed. Whitespace check passed.
+Workspace base-ref drift backed up under /tmp/ui-rewrite-backup and reconciled to
+fetched current branch without discarding persistent files. No merge/deployment.
