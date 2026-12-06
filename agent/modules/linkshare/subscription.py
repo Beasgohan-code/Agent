@@ -297,6 +297,7 @@ async def approve_request(ctx, client, update):
 async def redeem_channel(ctx, client, message, token):
     """Resolve an opaque stored bot link, then request one temporary invite."""
     from datetime import datetime, timedelta, timezone
+    from ...ui.tables import panel, kv_table, markup
     from ...platform.channel_shares import ChannelShares, personal_id
     user = getattr(message, 'from_user', None)
     uid = getattr(user, 'id', None)
@@ -304,13 +305,13 @@ async def redeem_channel(ctx, client, message, token):
             or getattr(message, 'sender_chat', None) is not None
             or getattr(getattr(message, 'chat', None), 'type', None) != ChatType.PRIVATE
             or message.chat.id != uid):
-        await reply(message, 'Open this channel link in a private chat using your personal Telegram account.')
+        await reply(message, panel('Open this link privately', lines=['Use your personal Telegram account and open the original bot link in this bot’s private chat.'], footer='No channel invite was requested.'))
         return
     try:
         store = ChannelShares(getattr(ctx, 'db', None))
         grant = await store.resolve(token)
         if not grant:
-            await reply(message, 'This channel link is invalid, expired or disabled.')
+            await reply(message, panel('Channel link unavailable', lines=['This channel link is invalid, expired or disabled.', 'Ask the person who shared it for a current link.'], footer='No channel invite was requested.'))
             return
         if not await allowed(ctx, client, message):
             return
@@ -335,12 +336,20 @@ async def redeem_channel(ctx, client, message, token):
         url = getattr(result, 'invite_link', None)
         if not isinstance(url, str) or not re.fullmatch(r'https://t\.me/(?:\+|joinchat/)[A-Za-z0-9_-]+', url):
             raise ValueError('Invite acknowledgement unavailable')
-        await reply(message, f'<b>Channel invite</b>\n<code>{html.escape(url)}</code>\nExpires in 15 minutes. '
-                    + ('Request approval follows the channel’s current manual/auto policy.' if grant['request_mode'] else 'This normal invite permits one join.'))
+        title = getattr(chat, 'title', None)
+        title = title[:128] if isinstance(title, str) and title.strip() else 'Shared channel'
+        requesting = grant['request_mode'] is True
+        await reply(message, panel('Request access' if requesting else 'Your channel invite',
+            table=kv_table([('Channel', title), ('Expires in', '15 minutes'),
+                            ('Access', 'Join request' if requesting else 'One join')]),
+            lines=[markup(f'<a href="{url}">{"Open channel request" if requesting else "Open channel invite"}</a>'),
+                   'Your request has not been approved by opening this bot link. Follow the Telegram link to submit it; approval follows the channel’s current policy.' if requesting else
+                   'Follow the Telegram link to join. This invite allows one join; keep it private.'],
+            footer='This invite does not guarantee access after expiry or a later channel permission change.'))
     except Exception as error:
         import logging
         logging.getLogger(__name__).warning('#Errors Channel bot-link delivery unconfirmed (%s); no retry', type(error).__name__)
-        await reply(message, 'Channel invite creation was not confirmed. No automatic retry. Contact the bot Owner to inspect channel invites before retrying.')
+        await reply(message, panel('Invite not confirmed', lines=['We could not confirm a usable channel invite.', 'Contact the bot Owner to inspect channel invites before retrying.'], note='The request may already have taken effect. No automatic retry was attempted.'))
 
 
 def settings_keyboard(rows, page, total):

@@ -776,3 +776,44 @@ async def test_channel_settings_empty_state_has_clear_next_step(monkeypatch):
     body = msg.reply.await_args.args[0]
     assert 'No channels yet' in body and '/settings add -1001234567890' in body
     assert 'Page 1 / 1' in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('request_mode', [False, True])
+async def test_recipient_invite_screen_explains_action_without_command_buttons(monkeypatch, request_mode):
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from pyrogram.enums import ChatType, ChatMemberStatus as S
+    from agent.modules.linkshare.subscription import redeem_channel
+    grant = {'channel_id': -100123, 'request_mode': request_mode}
+    store = NS(resolve=AsyncMock(return_value=grant))
+    monkeypatch.setattr('agent.platform.channel_shares.ChannelShares', lambda db: store)
+    msg = NS(chat=NS(id=22, type=ChatType.PRIVATE), from_user=NS(id=22), reply=AsyncMock())
+    client = NS(get_chat=AsyncMock(return_value=NS(id=-100123, type=ChatType.CHANNEL, title='<Private & Channel>')),
+                get_chat_member=AsyncMock(return_value=NS(status=S.OWNER)),
+                create_chat_invite_link=AsyncMock(return_value=NS(invite_link='https://t.me/+valid')))
+    await redeem_channel(NS(db=None, settings=NS(owner_id=11, bot_id=99)), client, msg, 'a'*24)
+    body = msg.reply.await_args.args[0]
+    assert ('Request access' if request_mode else 'Your channel invite') in body
+    assert 'https://t.me/+valid' in body
+    assert '15 minutes' in body
+    assert '&lt;Private &amp; Channel&gt;' in body
+    assert '<Private & Channel>' not in body
+    if request_mode:
+        assert 'not been approved' in body
+    assert not msg.reply.await_args.kwargs.get('reply_markup')
+
+
+@pytest.mark.asyncio
+async def test_recipient_unavailable_link_has_safe_recovery_without_provider_calls(monkeypatch):
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock
+    from pyrogram.enums import ChatType
+    from agent.modules.linkshare.subscription import redeem_channel
+    monkeypatch.setattr('agent.platform.channel_shares.ChannelShares', lambda db: NS(resolve=AsyncMock(return_value=None)))
+    msg = NS(chat=NS(id=22, type=ChatType.PRIVATE), from_user=NS(id=22), reply=AsyncMock())
+    client = NS(get_chat=AsyncMock())
+    await redeem_channel(NS(db=None), client, msg, 'a'*24)
+    body = msg.reply.await_args.args[0]
+    assert 'Channel link unavailable' in body and 'person who shared' in body
+    client.get_chat.assert_not_awaited()

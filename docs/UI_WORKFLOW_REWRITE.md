@@ -91,3 +91,12 @@ Check Home/Back behavior, pagination bounds, stale callbacks, confirmation expir
 - Linkshare profile text still describes file sharing despite the channel migration; correct with its journey rewrite.
 - Functional reference-parity work and visual polish have been interleaved. Keep their acceptance tests separate to prevent UI copy from implying unimplemented admin/subscription features.
 - Full repository contains unrelated in-progress changes. No broad rewrite, reset, bulk staging or deletion is authorized by this plan.
+
+## Implementation evidence
+
+- Recipient channel `/start` presentation rewritten: distinct normal/request cards,
+  escaped channel titles, expiry/access semantics, clickable in-message invite,
+  unavailable/private-context recovery and honest unconfirmed state. Existing
+  access checks reused; no slash-command buttons. Exact/full suites: 2,812/2,894
+  passed, no skips. This is not live Telegram visual validation or completion of
+  the remaining journeys. See NATIVE_BOT_MODES for evidence and limitations.

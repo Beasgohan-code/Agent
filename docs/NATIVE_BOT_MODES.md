@@ -1436,3 +1436,27 @@ This is a documentation-only planning slice: no runtime code changed, so full
 suites were not rerun and no live UI validation is claimed. Whitespace check passed.
 Workspace base-ref drift backed up under /tmp/ui-rewrite-backup and reconciled to
 fetched current branch without discarding persistent files. No merge/deployment.
+
+### Recipient journey rewrite: channel-link /start outcomes
+
+Moved from planning to a bounded implemented recipient journey. Channel /start
+now presents separate normal-invite and request-access cards, channel title,
+15-minute expiry, one-join versus request semantics and a clickable in-message
+Telegram link. Request cards explicitly state opening the bot link is not approval
+or request submission. No slash-command/copy keyboard introduced. Channel titles
+are bounded and escaped by existing table builders; no provider HTML trusted.
+
+Invalid/expired/disabled links show a coherent unavailable panel and ask the
+recipient to contact the person who shared it, without advertising Owner-only
+configuration commands. Wrong-context links explain personal/private usage.
+Unconfirmed outcomes remain explicitly unknown, with no blind retry or false
+rollback claim. Current authority, scope, policy/subscription checks and token
+storage behavior remain unchanged. Native rich and HTML fallback builders reused.
+
+Three regressions failed before implementation and now cover both mode-specific
+recipient cards, escaped titles, clickable invite text, no command buttons and
+safe unavailable recovery without Telegram probes. Exact patch **2,812 passed**
+in 25.46 seconds; working tree **2,894 passed** in 26.59 seconds, disposable real
+storage and no skips. Changed-file static/whitespace checks passed. No live Telegram
+visual validation, provider/production calls, deployment or merge. This implements
+one complete presentation slice; broader UI rewrite and functional gaps remain.
