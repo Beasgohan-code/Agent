@@ -48,7 +48,7 @@ def test_activity_receipts_pagination_redaction_authority_and_outage(tmp_path):
             assert 'admission' in text.lower() and 'not completion' in text.lower()
             assert TOKEN_A not in text and TOKEN_B not in text and '<secret>' not in text
             assert f'cc:{a.bot_id}:activity:1' in str(keys)
-            assert 'Previous' in str((await show(a.bot_id, 1)).edits[-1][1])
+            assert 'ᴘʀᴇᴠɪᴏᴜꜱ' in str((await show(a.bot_id, 1)).edits[-1][1])
             assert 'No lifecycle admissions' in (await show(b.bot_id)).edits[-1][0]
             for uid in (OWNER, 999):
                 denied = await show(a.bot_id, uid=uid)

@@ -246,3 +246,31 @@ batch handler remains removed; ownership does not migrate mid-runtime. No duplic
 handlers, hidden FileStore dependency in standalone mode or relaxed approval rules.
 Delegated admin/required-subscription controls and live Telegram validation remain
 unfinished. Broader reference parity is not claimed complete.
+
+### Videl1 visual/clone/plans/logger reference
+
+User requested Videl1 branch `arena/18baa515-videl1` as reference for compact
+small-caps UI, clone controls, logger and premium tiers. Read-only review pinned
+`9ad8a32289dc4a1df762b3f3113824e4600d3394` in Beasgohan-code/Videl1.
+Inspected core/plans.py, logger.py, filestore/main_bot/plugins/clone_profiles.py
+and clone_extras_panel.py using GitHub API; never imported or executed upstream.
+GitHub reports no license identifier; no substantial source copied.
+
+Observed small-caps static navigation, clone-owned controls and separate encpro,
+cloneplus and clonepro products with configuration-driven Stars prices/caps.
+Reference logger uses stdout plus rotating local files; do not transplant forced
+root reconfiguration or file retention into current deployment without a need and
+redaction/retention review. Existing logging implementation retained.
+
+First visual adaptation: compact static clone-control labels and an Owner-workspace
+subtitle. User/bot names, commands, URLs, callback data and long explanatory text
+are never transliterated. Existing emoji fallback and danger styles retained.
+Removed residual slash-command and Copy /command buttons from clone inspection;
+command text and validated stale detail routes remain. No global font switch or
+appearance configuration subsystem. Small caps are Unicode approximations, not a
+Telegram font setting; live accessibility/device validation is pending.
+
+Premium feature/pricing migration remains pending explicit product decisions.
+Existing Free/Premium/Clone Pro allowances and Owner access stay unchanged; do not
+invent new limits/prices, advertise unenforced perks or equate bot premium with
+Telegram Premium. Delegated admins, subscription UI and logger review remain open.

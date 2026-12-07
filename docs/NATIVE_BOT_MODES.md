@@ -1460,3 +1460,24 @@ in 25.46 seconds; working tree **2,894 passed** in 26.59 seconds, disposable rea
 storage and no skips. Changed-file static/whitespace checks passed. No live Telegram
 visual validation, provider/production calls, deployment or merge. This implements
 one complete presentation slice; broader UI rewrite and functional gaps remain.
+
+### Videl1-inspired compact clone controls, without entitlement changes
+
+Reviewed the user-named branch/revision and four reference files (see
+REFERENCE_ADOPTION). Added restrained small-caps static controls within existing
+clone control centre; literal bot names/handles remain unchanged. Actions, callback
+IDs, current-owner checks, lifecycle/revision admission, danger styles and Unicode
+emoji fallback preserved. Removed remaining slash-command grid/copy shortcuts from
+clone inspection, retaining readable command tables and validated detail routes.
+No new appearance subsystem, wholesale upstream import or logger/payment rewrite.
+
+New compact-label regression failed before implementation. Two new tests verify
+static-vs-user label separation, exact action payloads, danger styling and fallback.
+Full suites caught two expected old-label/grid assertions; updated them to the
+new UI contract while retaining authority/secret-redaction/stale-route coverage.
+Exact patch **2,814 passed** in 29.85 seconds; working tree **2,896 passed** in
+31.44 seconds, disposable real storage, no skips. Changed-file static/whitespace
+checks passed. No live Telegram visual validation, production calls, deployment or
+PR merge. Existing premium tiers/Owner limits and logging retained pending review
+and product decisions; not claimed complete or unlimited. Workspace base-ref drift
+backed up under /tmp/videl-style-backup and reconciled without resetting files.

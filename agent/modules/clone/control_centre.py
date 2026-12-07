@@ -11,7 +11,7 @@ import re
 import time
 
 from pyrogram.errors import MessageNotModified
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, CopyTextButton
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from pyrogram.enums import ButtonStyle
 
 from ...ui.tables import Table, kv_table, panel, markup
@@ -20,13 +20,25 @@ from ...utils import rich
 logger = logging.getLogger(__name__)
 PAGE_SIZE = 6
 
+# Static interface labels only: never transform names, commands, URLs or tokens.
+_COMPACT = str.maketrans(dict(zip('abcdefghijklmnopqrstuvwxyz',
+    'ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘqʀꜱᴛᴜᴠᴡxʏᴢ')))
+
+
+def compact_label(text):
+    return text.lower().translate(_COMPACT)
+
 
 class CloneControlCentre:
     def __init__(self, ctx, manager):
         self.ctx, self.manager, self.store = ctx, manager, manager._store
 
-    def button(self, clone, title, view, icon='info'):
-        return self.ctx.theme.button(title, icon=icon, callback_data=f'cc:{clone.bot_id}:{view}')
+    def ui_button(self, title, **kwargs):
+        return self.ctx.theme.button(compact_label(title), **kwargs)
+
+    def button(self, clone, title, view, icon='info', *, literal=False):
+        factory = self.ctx.theme.button if literal else self.ui_button
+        return factory(title, icon=icon, callback_data=f'cc:{clone.bot_id}:{view}')
 
     @staticmethod
     def date(value):
@@ -34,7 +46,7 @@ class CloneControlCentre:
 
     def navigation(self, clone):
         return [self.button(clone, 'Dashboard', 'home', 'bot'),
-                self.ctx.theme.button('My Bots', icon='back', callback_data='cc:list:all:0')]
+                self.ui_button('My Bots', icon='back', callback_data='cc:list:all:0')]
 
     def confirmation(self, clone, action, revision, generation):
         body = panel(f'Confirm {action}', icon=self.ctx.theme.emoji('warn'),
@@ -44,7 +56,7 @@ class CloneControlCentre:
                    f'Configuration revision {revision} · lifecycle generation {generation}.'],
             note='No changes have been made. Confirmation rechecks owner, revision, generation and start eligibility.')
         keyboard = InlineKeyboardMarkup([
-            [self.ctx.theme.button(f'Confirm {action}', icon='ban' if action in ('stop', 'restart', 'delete') else 'bolt',
+            [self.ui_button(f'Confirm {action}', icon='ban' if action in ('stop', 'restart', 'delete') else 'bolt',
                 style=ButtonStyle.DANGER if action in ('stop', 'restart', 'delete') else ButtonStyle.PRIMARY,
                 callback_data=f'cc:{clone.bot_id}:run:{action}:{revision}:{generation}')],
             [self.button(clone, 'Cancel', 'home', 'back')]])
@@ -78,13 +90,13 @@ class CloneControlCentre:
                 actions = []
                 for action, label, icon in (('start', 'Start', 'bolt'), ('stop', 'Stop', 'ban'),
                                             ('restart', 'Restart', 'gear'), ('reconcile', 'Reconcile', 'stats')):
-                    actions.append(self.ctx.theme.button(label, icon=icon,
+                    actions.append(self.ui_button(label, icon=icon,
                         callback_data=f'cc:{clone.bot_id}:ask:{action}:{metadata["desired_revision"]}:{clone.lifecycle_generation}'))
                 keys.extend([actions[:2], actions[2:]])
-                keys.append([self.ctx.theme.button('Delete clone', icon='ban', style=ButtonStyle.DANGER,
+                keys.append([self.ui_button('Delete clone', icon='ban', style=ButtonStyle.DANGER,
                     callback_data=f'cc:{clone.bot_id}:ask:delete:{metadata["desired_revision"]}:{clone.lifecycle_generation}')])
             if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', clone.username or ''):
-                keys.append([InlineKeyboardButton('Open Bot', url=f'https://t.me/{clone.username}',
+                keys.append([InlineKeyboardButton(compact_label('Open bot'), url=f'https://t.me/{clone.username}',
                              icon_custom_emoji_id=self.ctx.theme.emoji_id('link'), style=ButtonStyle.PRIMARY)])
             note = 'Local observation is not fleet-wide online status. Registered commands do not prove provider readiness or group activation.'
         elif view == 'configuration':
@@ -96,9 +108,9 @@ class CloneControlCentre:
                     ('Applied revision', str(metadata['applied_revision']) if metadata else 'Unavailable'),
                     ('Pending revision', str(metadata['pending_revision']) if metadata and metadata['pending_revision'] is not None else 'None observed'),
                     ('Last applied', self.date(metadata['last_applied_at']) if metadata else 'Unavailable')]
-            keys = [[self.ctx.theme.button('Existing profile editor', icon='gear', callback_data=f'clone:{clone.bot_id}:profile')]]
+            keys = [[self.ui_button('Existing profile editor', icon='gear', callback_data=f'clone:{clone.bot_id}:profile')]]
             if metadata and metadata['desired_revision'] > 0:
-                resets = [self.ctx.theme.button(label, icon='gear', callback_data=f'cc:{clone.bot_id}:reset:{field}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')
+                resets = [self.ui_button(label, icon='gear', callback_data=f'cc:{clone.bot_id}:reset:{field}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')
                           for field, label in (('log_channel', 'Clear log channel'), ('storage_channel', 'Clear archive channel')) if getattr(clone, field) is not None]
                 if resets:
                     keys.append(resets)
@@ -126,10 +138,8 @@ class CloneControlCentre:
                     ('Dependencies', ', '.join(plugin['dependencies']) or 'None declared'),
                     ('Required credential names', ', '.join(plugin['credentials']) or 'None declared'),
                     ('Required capabilities', ', '.join(plugin['capabilities']) or 'None declared')]
-            keys = [[InlineKeyboardButton('Copy /' + command, copy_text=CopyTextButton(text='/' + command),
-                       icon_custom_emoji_id=self.ctx.theme.emoji_id('info'))],
-                    [self.button(clone, 'Back to Commands', 'commands:0', 'back')]]
-            note = 'Copy provides the bare command, not guessed arguments. Send it to this clone in the declared scope for current usage. Registry presence does not prove provider readiness, group approval or execution permission. No individual command toggles are supported.'
+            keys = [[self.button(clone, 'Back to Commands', 'commands:0', 'back')]]
+            note = 'Read the command above and send it to this clone in the declared scope for current usage. Registry presence does not prove provider readiness, group approval or execution permission. No individual command toggles are supported.'
         elif view == 'activity':
             from .activity import read_activity
             events, has_next = await read_activity(self.store, clone.bot_id, clone.owner_id, page)
@@ -171,9 +181,6 @@ class CloneControlCentre:
                 if view == 'commands':
                     keys.extend([[self.button(clone, label, f'cmds:{value}:0', 'search') for value, label in pair]
                         for pair in ((('all', 'All scopes'), ('private', 'Private')), (('group', 'Groups'),))])
-                    command_buttons = [self.button(clone, '/' + cmd, f'command:{cmd}', 'info')
-                        for _, cmd in items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE] if re.fullmatch(r'[a-z0-9_]{1,32}', cmd)]
-                    keys.extend(command_buttons[i:i+2] for i in range(0, len(command_buttons), 2))
                 paging = []
                 if page:
                     paging.append(self.button(clone, 'Previous', f'cmds:{command_scope}:{page-1}' if view == 'commands' else f'{view}:{page-1}', 'back'))
@@ -189,7 +196,7 @@ class CloneControlCentre:
             raise ValueError('Stale view')
         keys.append(self.navigation(clone))
         return panel('Clone dashboard · ' + view.title(), icon=self.ctx.theme.emoji('bot'),
-                     subtitle=f'Bot {clone.bot_id}', table=kv_table(rows) if view not in ('commands', 'plugins') else Table(headers=('Item', 'Details'), rows=tuple(rows)),
+                     subtitle=f'ᴏᴡɴᴇʀ ᴡᴏʀᴋꜱᴘᴀᴄᴇ · Bot {clone.bot_id}', table=kv_table(rows) if view not in ('commands', 'plugins') else Table(headers=('Item', 'Details'), rows=tuple(rows)),
                      lines=[operation] if operation else [], note=note, footer='Owner-private · existing in-process workers · no OS sandbox'), InlineKeyboardMarkup(keys)
 
     @staticmethod
@@ -217,20 +224,20 @@ class CloneControlCentre:
             rows.append((clone.name[:48] or clone.handle[:48],
                 f'Bot {clone.bot_id} · ' + ('Saved stop intent' if clone.disabled else 'Saved start eligibility') +
                 '\nLocal worker: ' + ('observed' if self.manager.is_running(clone.bot_id) else 'not observed')))
-            keys.append([self.button(clone, (clone.name or clone.handle)[:40], 'home', 'bot')])
+            keys.append([self.button(clone, (clone.name or clone.handle)[:40], 'home', 'bot', literal=True)])
         for pair in ((('all', 'All'), ('eligible', 'Start eligible')), (('stopped', 'Stop intent'), (mode, 'Refresh'))):
-            keys.append([self.ctx.theme.button(label, icon='stats' if label == 'Refresh' else 'search',
+            keys.append([self.ui_button(label, icon='stats' if label == 'Refresh' else 'search',
                 callback_data=f'cc:list:{value}:0{suffix}') for value, label in pair])
         paging = []
         if page:
-            paging.append(self.ctx.theme.button('Previous', icon='back', callback_data=f'cc:list:{mode}:{page-1}{suffix}'))
+            paging.append(self.ui_button('Previous', icon='back', callback_data=f'cc:list:{mode}:{page-1}{suffix}'))
         if page + 1 < pages:
-            paging.append(self.ctx.theme.button('Next', icon='arrow', callback_data=f'cc:list:{mode}:{page+1}{suffix}'))
+            paging.append(self.ui_button('Next', icon='arrow', callback_data=f'cc:list:{mode}:{page+1}{suffix}'))
         if paging:
             keys.append(paging)
         if search:
-            keys.append([self.ctx.theme.button('Clear search', icon='search', callback_data='cc:list:all:0')])
-        keys.append([self.ctx.theme.button('Controller panel', icon='back', callback_data='clone:refresh')])
+            keys.append([self.ui_button('Clear search', icon='search', callback_data='cc:list:all:0')])
+        keys.append([self.ui_button('Controller panel', icon='back', callback_data='clone:refresh')])
         body = panel('My Bots', icon=self.ctx.theme.emoji('bot'),
             subtitle=f'{len(matches)} matching · {len(owned)} owned · Page {page+1} / {pages}',
             table=kv_table(rows) if rows else None,
@@ -272,7 +279,7 @@ class CloneControlCentre:
                                     ('Proposed', 'Not configured'), ('Expected revision', str(revision))]),
                     note='No change saved. Clearing the archive channel removes the saved durable-copy destination; clearing the log channel removes the saved log destination. Existing copies are not deleted. Save creates pending configuration; workers must reconcile separately.')
                 keys = InlineKeyboardMarkup([
-                    [self.ctx.theme.button('Save reset', icon='gear', style=ButtonStyle.DANGER,
+                    [self.ui_button('Save reset', icon='gear', style=ButtonStyle.DANGER,
                         callback_data=f'cc:{bot_id}:save:{field}:{revision}:{generation}')],
                     [self.button(clone, 'Cancel', 'configuration', 'back')]])
             else:
@@ -352,7 +359,7 @@ class CloneControlCentre:
                     if action == 'delete':
                         body = panel('Clone removed', icon=self.ctx.theme.emoji('info'), lines=[result],
                             note='This removes the managed record, not messages/files already delivered or all retained worker data.')
-                        keyboard = InlineKeyboardMarkup([[self.ctx.theme.button('My Bots', icon='back', callback_data='cc:list:all:0')]])
+                        keyboard = InlineKeyboardMarkup([[self.ui_button('My Bots', icon='back', callback_data='cc:list:all:0')]])
                     elif current is None or current.owner_id != uid:
                         raise ControlConflict('Clone changed during the operation. Refresh My Bots.')
                     else:

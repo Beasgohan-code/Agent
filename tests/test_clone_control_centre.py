@@ -152,3 +152,35 @@ def test_mybots_failure_summary_never_renders_raw_worker_errors(tmp_path):
         assert 'raw-secret' not in message.replies[-1]
         assert 'dashboard diagnostics' in message.replies[-1]
     asyncio.run(scenario())
+
+
+def test_clone_static_navigation_uses_compact_labels_without_changing_actions(tmp_path):
+    from agent.modules.clone.control_centre import CloneControlCentre
+    from agent.ui.theme import Theme
+    ctx = SimpleNamespace(theme=Theme())
+    centre = CloneControlCentre(ctx, SimpleNamespace(_store=None))
+    clone = SimpleNamespace(bot_id=123)
+    button = centre.button(clone, 'Dashboard', 'home', 'bot')
+    assert 'ᴅᴀꜱʜʙᴏᴀʀᴅ' in button.text
+    assert button.callback_data == 'cc:123:home'
+    # User-controlled names must remain searchable/readable, even when they
+    # happen to match a static label.
+    personal = centre.button(clone, 'Dashboard', 'home', 'bot', literal=True)
+    assert 'Dashboard' in personal.text
+    assert personal.callback_data == button.callback_data
+
+
+def test_compact_clone_buttons_preserve_fallback_and_destructive_style():
+    from agent.modules.clone.control_centre import CloneControlCentre
+    from agent.ui.theme import Theme
+    from pyrogram.enums import ButtonStyle
+    ctx = SimpleNamespace(theme=Theme({}))
+    centre = CloneControlCentre(ctx, SimpleNamespace(_store=None))
+    clone = SimpleNamespace(bot_id=123)
+    _, keyboard = centre.confirmation(clone, 'delete', 2, 3)
+    confirm = keyboard.inline_keyboard[0][0]
+    assert confirm.style == ButtonStyle.DANGER
+    assert confirm.callback_data == 'cc:123:run:delete:2:3'
+    assert 'ᴄᴏɴꜰɪʀᴍ ᴅᴇʟᴇᴛᴇ' in confirm.text
+    assert confirm.icon_custom_emoji_id is None
+    assert all('/' not in b.text for row in keyboard.inline_keyboard for b in row)
