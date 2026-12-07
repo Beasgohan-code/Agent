@@ -76,3 +76,59 @@ def test_error_card_keeps_incident_and_severity_searchable():
     text=format_event('error',{'incident':'abc123','error_type':'TimeoutError','occurrences':12,'saved':True},when=0)
     assert '<b>#Errors</b>' in text and 'ERROR' in text
     assert 'abc123' in text and 'TimeoutError' in text and '12' in text
+
+
+def test_console_formatter_redacts_credentials_private_links_and_traceback():
+    from agent.logging_setup import SafeConsoleFormatter
+    import sys
+    token = TOKEN
+    try:
+        raise RuntimeError('PRIVATE_EXCEPTION ' + token)
+    except RuntimeError:
+        info = sys.exc_info()
+    record = logging.LogRecord('agent.worker', logging.ERROR, __file__, 1,
+        'Failed %s https://t.me/+PRIVATE_INVITE https://t.me/bot?start=channel_PRIVATE_LINK password=PRIVATE_PASSWORD',
+        (token,), info)
+    record.exc_text = 'CACHED_PRIVATE_TRACEBACK'
+    formatted = SafeConsoleFormatter('%(levelname)s %(name)s %(message)s').format(record)
+    assert 'agent.worker' in formatted and 'ERROR' in formatted and 'RuntimeError' in formatted
+    assert not any(value in formatted for value in (token, 'PRIVATE_INVITE', 'PRIVATE_LINK', 'PRIVATE_PASSWORD', 'PRIVATE_EXCEPTION', 'CACHED_PRIVATE_TRACEBACK'))
+    assert record.args == (token,) and record.exc_text == 'CACHED_PRIVATE_TRACEBACK'
+
+
+def test_console_formatter_does_not_stringify_unknown_objects_or_exception_arguments():
+    from agent.logging_setup import SafeConsoleFormatter
+    class Private:
+        def __str__(self):
+            raise AssertionError('must not stringify')
+        def __repr__(self):
+            raise AssertionError('must not repr')
+    formatter = SafeConsoleFormatter('%(message)s')
+    record = logging.LogRecord('agent', logging.INFO, __file__, 1, 'Value %s', (Private(),), None)
+    assert '[Private]' in formatter.format(record)
+    record = logging.LogRecord('agent', logging.INFO, __file__, 1, Private(), (), None)
+    assert '[Private]' in formatter.format(record)
+
+
+def test_console_formatter_handles_malformed_format_and_bounds_output():
+    from agent.logging_setup import SafeConsoleFormatter
+    formatter = SafeConsoleFormatter('%(message)s')
+    malformed = logging.LogRecord('agent', logging.INFO, __file__, 1, 'Missing %s %s', ('one',), None)
+    assert 'format unavailable' in formatter.format(malformed)
+    large = logging.LogRecord('agent', logging.INFO, __file__, 1, 'x'*50000, (), None)
+    assert len(formatter.format(large)) <= 16400
+
+
+def test_structured_scrubbing_hides_private_bot_and_channel_links():
+    from agent.platform.log_safety import scrub_text
+    text = scrub_text('https://t.me/+PRIVATE https://t.me/joinchat/PRIVATE https://t.me/agentbot?start=channel_PRIVATE https://t.me/ouchro')
+    assert 'PRIVATE' not in text
+    assert 'https://t.me/ouchro' in text
+
+
+def test_console_redacts_after_interpolation_without_breaking_placeholders():
+    from agent.logging_setup import SafeConsoleFormatter
+    record = logging.LogRecord('agent', logging.INFO, __file__, 1, 'Configuration loaded (token=%s)', (TOKEN,), None)
+    result = SafeConsoleFormatter('%(message)s').format(record)
+    assert 'Configuration loaded' in result and TOKEN not in result
+    assert 'format unavailable' not in result.lower()

@@ -116,4 +116,5 @@ def test_startup_configuration_log_omits_the_api_id(capsys, monkeypatch):
     # not belong in a build log either.
     assert "38066209" not in printed
     assert ENV["BOT_TOKEN"] not in printed
-    assert "8801481578:--------" in printed
+    assert "token=[redacted]" in printed
+    assert "8801481578:--------" not in printed

@@ -1481,3 +1481,27 @@ checks passed. No live Telegram visual validation, production calls, deployment 
 PR merge. Existing premium tiers/Owner limits and logging retained pending review
 and product decisions; not claimed complete or unlimited. Workspace base-ref drift
 backed up under /tmp/videl-style-backup and reconciled without resetting files.
+
+### Logger hardening after compact clone UI adaptation
+
+Implemented a console formatter on the existing stdout handler, not a competing
+logger or file-retention subsystem. Formats a copied LogRecord, sanitizes arguments
+without invoking arbitrary object repr/str, clears cached traceback text and stack
+source, emits exception type only, scrubs final interpolated output and bounds
+entries. Malformed formatting uses a safe fallback without original arguments.
+Shared text scrubbing now covers private Telegram invite and bot start/startgroup
+links while retaining ordinary public channel URLs. Other sinks do not inherit
+mutated records. Callers must still avoid collecting/logging private data: this is
+best-effort known-pattern redaction, not universal secret detection.
+
+Four new regressions failed before implementation; five final tests cover known
+credential/private-link/traceback redaction, hostile objects, malformed/oversized
+entries, interpolation and original-record isolation. Full tests found a pre-format
+scrubbing bug that removed a substitution placeholder; corrected to scrub AFTER
+interpolation and added explicit regression. Startup test now expects even the
+already-masked token to be redacted. Exact patch **2,819 passed** in 29.39 seconds;
+working tree **2,901 passed** in 31.44 seconds, disposable real storage and no skips.
+Changed-file static/whitespace checks passed. No live providers, production log
+inspection, deployment or merge. Existing premium products/limits remain unchanged;
+additional product pricing and enforceable benefits still need user decisions.
+UI rewrite and functional parity remain in progress, not claimed perfect/complete.

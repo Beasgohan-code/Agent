@@ -9,7 +9,11 @@ _BEARER=re.compile(r'(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*')
 _ASSIGN=re.compile(r'(?i)\b(token|password|passwd|secret|session_string|api_hash|authorization|api_key)\s*[=:]\s*[^\s,;]+')
 
 
+_PRIVATE_LINK=re.compile(r'https?://(?:t\.me|telegram\.me)/(?:\+[^\s<>\"\']+|joinchat/[^\s<>\"\']+|[A-Za-z0-9_]+\?[^\s<>\"\']*\bstart(?:group)?=[^\s<>\"\']+)',re.I)
+
+
 def scrub_text(text):
+    text=_PRIVATE_LINK.sub('[private Telegram link redacted]',text)
     text=_TOKEN.sub(REDACTED,text)
     text=_URL.sub('[credential URL redacted]',text)
     text=_BEARER.sub('Bearer '+REDACTED,text)
