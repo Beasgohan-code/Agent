@@ -12,7 +12,8 @@ def test_home_shortcuts_follow_active_selected_tools_without_controller_credit()
     home = overview(None, theme, active={'encode', 'compress', 'mediainfo', 'ask', 'ban'})
     assert copies(home) == []
     assert 'Copying does not run' not in home.rich_text
-    assert '/encode' in home.rich_text
+    assert 'Compress, inspect or convert' in home.rich_text
+    assert '/encode' not in home.rich_text
     assert 'meiko' not in home.rich_text.lower()
     assert all(len(row) <= 2 for row in home.keyboard.inline_keyboard)
     assert copies(overview(None, theme, active={'mediainfo', 'ask'})) == []

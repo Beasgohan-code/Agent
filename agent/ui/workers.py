@@ -16,12 +16,26 @@ PROFILES = {
     'encoder': ('Encoder', 'gear', 'A compact studio for your videos. Reply to a video or document to encode, compress, inspect or extract audio. You can cancel your own jobs.'),
     'moderation': ('Group Management', 'shield', 'Keep your community organised and protected. Add this bot as an administrator, then choose your group’s rules with /settings. Only grant the rights you need.'),
     'postmaker': ('Post maker', 'sparkles', 'Turn a message into a prepared post. Use the publishing tools below; destination and administrator permissions are checked before posting.'),
-    'linkshare': ('Linkshare', 'link', 'Share files with links you can manage. Create a link, review your links and revoke access when it is no longer needed.'),
+    'linkshare': ('Linkshare', 'link', 'Share managed channels through normal or request-access bot links. Choose manual or automatic approval per channel, and revoke bot links when access should end.'),
     'leech': ('Leech', 'link', 'Bring a public download into Telegram. Send a supported public file link, then personalise uploads with your own caption and thumbnail. Private-network addresses are blocked.'),
     'music': ('Music', 'music', 'Music controls for your group call. A configured assistant and active group plugin are required. Remote URL, YouTube and search playback remain disabled; supported downloaded local media only.'),
     'ai_agent': ('AI Agent', 'bot', 'A place for your questions. Use /ask to talk to the configured AI provider. Private auto-chat is opt-in; group replies require a mention or reply to this bot. Never send secrets.'),
     'renamer': ('Renamer', 'gear', 'Give your files a fresh name. Reply to supported media to apply this chat’s filename template, and manage your caption or thumbnail preferences.'),
     'utilities': ('Utilities', 'info', 'Useful details, without the clutter. Find the identity, time and information commands available in this bot below.'),
+}
+
+# Short task descriptions for landing screens; command syntax belongs in Help.
+TASKS = {
+    'filestore': 'Receive shared files and manage archive delivery.',
+    'encoder': 'Compress, inspect or convert your video.',
+    'moderation': 'Manage group safety, rules and member tools.',
+    'postmaker': 'Prepare posts and review publishing options.',
+    'linkshare': 'Manage channel links and join-request approval.',
+    'leech': 'Download supported public files into Telegram.',
+    'music': 'Manage playback and the group-call queue.',
+    'ai_agent': 'Ask questions or manage private auto-chat.',
+    'renamer': 'Rename files and manage captions or thumbnails.',
+    'utilities': 'Find account, chat and time information.',
 }
 
 # Prefer useful first actions over manifest ordering (which may start with aliases).
@@ -125,7 +139,9 @@ def overview(user, theme, *, active=None, help_mode=False):
         preferred = [command for command in QUICK_START[slug] if command in available]
         examples = (' · '.join('/' + command for command in (preferred or available[:3]))
                     if available else 'Unknown' if active is None else 'Not registered')
-        rows.append((markup(f'{theme.emoji(accent)} {rich_esc(name)}'), examples))
+        summary = examples if help_mode else (TASKS[slug] if available else
+            'Availability unknown · refresh to check.' if active is None else 'Not registered in this bot.')
+        rows.append((markup(f'{theme.emoji(accent)} {rich_esc(name)}'), summary))
     lines = [f'{theme.emoji("wave")} Welcome, <b>{rich_esc(display_name(user) or "there")}</b>.']
     if len(primary) == 1:
         lines.append(PROFILES[primary[0]][2])
@@ -134,7 +150,7 @@ def overview(user, theme, *, active=None, help_mode=False):
     if not visible:
         lines.append('Command registration is unknown. Open Availability and refresh.' if active is None else
                      'No tools are currently registered. Ask this bot’s owner to check its configuration.')
-    body = panel(title, icon=theme.emoji(icon), subtitle='Explore your tools' if help_mode else 'Quick start', table=Table(headers=('Tools', 'Try'), rows=tuple(rows)),
+    body = panel(title, icon=theme.emoji(icon), subtitle='Explore your tools' if help_mode else 'Quick start', table=Table(headers=('Tools', 'Try' if help_mode else 'What you can do'), rows=tuple(rows)),
                  lines=lines, note='Choose a tool below for instructions.' if not help_mode else 'Group actions require administrator permissions. Optional tools require owner approval and group activation.',
                  footer='/help command · More detail for any available command')
     keys = [[button(theme, slug)] for slug in visible]

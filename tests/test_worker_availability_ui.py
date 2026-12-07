@@ -33,8 +33,9 @@ def test_wildcard_workers_present_compatible_live_features_only():
     assert 'encoder' in selected(theme)
     assert 'ai_agent' in selected(theme)
     screen = overview(None, theme, active={'encode', 'ask', 'clone', 'plans', 'warn'})
-    assert '/encode' in screen.rich_text
-    assert '/ask' in screen.rich_text
+    assert 'Compress, inspect or convert' in screen.rich_text
+    assert 'Ask questions or manage' in screen.rich_text
+    assert '/encode' not in screen.rich_text
     assert '/clone' not in screen.rich_text
     assert '/plans' not in screen.rich_text
     assert callback('worker:encoder:0', None, theme, active={'encode'}) is not None

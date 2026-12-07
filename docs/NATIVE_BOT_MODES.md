@@ -1505,3 +1505,23 @@ Changed-file static/whitespace checks passed. No live providers, production log
 inspection, deployment or merge. Existing premium products/limits remain unchanged;
 additional product pricing and enforceable benefits still need user decisions.
 UI rewrite and functional parity remain in progress, not claimed perfect/complete.
+
+### Task-first worker landing pages
+
+Rewrote worker landing summaries around tasks (compress video, manage channel
+access, prepare posts) rather than command catalogues. Help still provides only
+selected registered command examples; unknown/missing registrations remain
+explicit and inactive workspaces are not made actionable. Kept validated navigation,
+Get started, availability and help routes. No slash-command/copy buttons, theme
+settings, runtime capability changes or entitlement changes. Corrected stale
+Linkshare file-sharing introduction to managed normal/request channel access.
+Task descriptions describe tool purpose, not proof of provider readiness.
+
+New home/help separation regression failed before implementation; updated older
+landing expectations while retaining help scope/filtering and FileStore variant
+coverage. Ninety-five worker tests passed. Exact patch **2,820 passed** in 30.47
+seconds; working tree **2,902 passed** in 30.08 seconds, disposable real storage,
+no skips. Existing offline preview regenerated with no resulting change to its
+fixtures. Changed-file static/whitespace checks passed. No live Telegram appearance
+validation, production calls, deployment or merge. Remaining UI and product-policy
+work is not claimed complete; premium benefits/prices remain unchanged.

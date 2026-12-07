@@ -104,3 +104,17 @@ def test_worker_screens_have_navigation_not_slash_command_buttons():
                 assert '/' not in button.text
                 assert not button.copy_text
     assert '/encode' in screens[1].rich_text
+
+
+def test_worker_home_is_task_first_but_help_keeps_command_examples():
+    theme = Theme(worker_plugins=('linkshare',))
+    active = {'genlink', 'batch', 'links', 'revoke', 'settings'}
+    home = overview(None, theme, active=active)
+    help_page = overview(None, theme, active=active, help_mode=True)
+    assert 'channel' in home.rich_text.lower()
+    assert 'Share files with links' not in home.rich_text
+    assert '/genlink' not in home.rich_text
+    assert '/genlink' in help_page.rich_text
+    assert 'worker:linkshare:0' in str(home.keyboard)
+    assert 'worker:guide:linkshare' in str(home.keyboard)
+    assert not any(b.copy_text for row in home.keyboard.inline_keyboard for b in row)

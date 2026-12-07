@@ -27,7 +27,10 @@ def test_clone_variant_commands_and_controller_compatibility():
     active = set(registry.active_commands())
     assert 'genlink' in commands('filestore', active)
     home = overview(None, Theme(worker_plugins=('filestore',)), active=active)
-    assert '/genlink' in home.rich_text and '/get' not in home.rich_text
+    assert 'archive delivery' in home.rich_text
+    assert '/get' not in home.rich_text
+    help_page = overview(None, Theme(worker_plugins=('filestore',)), active=active, help_mode=True)
+    assert '/genlink' in help_page.rich_text and '/get' not in help_page.rich_text
     for value in (ctx(scope='main'), ctx(plugins=('filestore', 'linkshare'))):
         original, _ = filestore.build(value)
         assert 'get' in original.commands and 'genlink' not in original.commands
