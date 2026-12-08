@@ -1542,3 +1542,21 @@ offline preview regenerated with no fixture changes. Changed-file static/whitesp
 checks passed. No live Telegram visual/provider validation, deploy or merge.
 Broader bot/clone UI review remains ongoing. Workspace ref/index drift backed up
 under /tmp/fiona-backup and reconciled without resetting persistent files.
+
+### Focused clone dashboard with progressive diagnostics
+
+Simplified clone home to identity, local lifecycle/observation, saved intent,
+configuration status and last activity. Removed never-fetched profile-picture
+placeholder. Moved creation date, lifecycle generation, desired/applied revisions,
+registered/enabled command counts and plugin counts into Diagnostics alongside
+existing health/failure observations. Per-worker resource unavailability is now
+shown only in Diagnostics rather than dominating everyday home. No telemetry is
+invented or remote connectivity implied. Compact verified controls, literal escaped
+bot names, diagnostic navigation and lifecycle authority are unchanged.
+
+New regression failed before implementation and verifies uncluttered home,
+escaped names, diagnostic access, relocated technical fields and secret omission.
+Exact patch **2,822 passed** in 31.49 seconds; working tree **2,904 passed** in
+28.69 seconds, disposable real storage and no skips. Changed-file static/whitespace
+checks passed. No live Telegram visual validation, production calls, deployment or
+merge. This is a bounded clone UI improvement; broader rewrite remains ongoing.

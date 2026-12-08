@@ -184,3 +184,24 @@ def test_compact_clone_buttons_preserve_fallback_and_destructive_style():
     assert 'ᴄᴏɴꜰɪʀᴍ ᴅᴇʟᴇᴛᴇ' in confirm.text
     assert confirm.icon_custom_emoji_id is None
     assert all('/' not in b.text for row in keyboard.inline_keyboard for b in row)
+
+
+def test_clone_home_is_focused_with_technical_details_in_diagnostics(tmp_path):
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        ctx.clones._store.add(Clone(111111111, MEMBER, TOKEN_A, name='My <studio>'))
+        home = private_query('cc:111111111:home')
+        await ctx.actions.dispatch(None, home)
+        body, keyboard = home.edits[-1]
+        assert 'My &lt;studio&gt;' in body
+        assert 'Profile picture' not in body and 'CPU / RAM' not in body
+        assert 'Lifecycle generation' not in body
+        assert 'cc:111111111:diagnostics' in str(keyboard)
+        diagnostic = private_query('cc:111111111:diagnostics')
+        await ctx.actions.dispatch(None, diagnostic)
+        details = diagnostic.edits[-1][0]
+        assert 'Lifecycle generation' in details
+        assert 'Desired / applied revision' in details
+        assert 'Registered / enabled commands' in details
+        assert TOKEN_A not in details
+    asyncio.run(scenario())

@@ -70,19 +70,12 @@ class CloneControlCentre:
         metadata = await self.manager.configuration.read(clone.bot_id) if self.store._db is not None else None
         rows, keys = [], []
         if view == 'home':
-            registered = sum(len(p['commands']) for p in plugins) if plugins is not None else 'Unavailable'
-            enabled = sum(len(p['commands']) for p in plugins if p['enabled']) if plugins is not None else 'Unavailable'
             rows = [('Name', clone.name[:80] or 'Not saved'), ('Username', clone.handle[:80]), ('Telegram ID', str(clone.bot_id)),
-                    ('Created', self.date(clone.created_at)), ('Local lifecycle', self.manager.state(clone.bot_id).label),
+                    ('Local lifecycle', self.manager.state(clone.bot_id).label),
                     ('Local worker', 'Observed in this controller' if observation['observed'] else 'Not observed in this controller'),
                     ('Desired intent', 'Stopped' if clone.disabled else 'Start eligible; subject to entitlement and validation'),
                     ('Configuration', metadata['configuration_status'] if metadata else 'Unavailable · legacy local record'),
-                    ('Desired / applied revision', f"{metadata['desired_revision']} / {metadata['applied_revision']}" if metadata else 'Unavailable'),
-                    ('Lifecycle generation', str(clone.lifecycle_generation)),
-                    ('Registered / enabled commands', f'{registered} / {enabled}'),
-                    ('Enabled plugins', str(sum(bool(p['enabled']) for p in plugins if p['slug'] != 'navigation')) if plugins is not None else 'Unavailable'),
-                    ('Last activity', observation['activity']), ('Profile picture', 'Unavailable · not fetched'),
-                    ('Per-worker CPU / RAM', 'Unavailable · workers share this process')]
+                    ('Last activity', observation['activity'])]
             keys = [[self.button(clone, 'Commands', 'commands:0', 'search'), self.button(clone, 'Plugins', 'plugins:0', 'gear')],
                     [self.button(clone, 'Configuration', 'configuration', 'gear'), self.button(clone, 'Diagnostics', 'diagnostics', 'stats')],
                     [self.button(clone, 'Refresh', 'home', 'stats'), self.button(clone, 'Recent activity', 'activity:0', 'info')]]
@@ -116,6 +109,8 @@ class CloneControlCentre:
                     keys.append(resets)
             note = 'Channel resets preview before saving a pending revision; existing copies are retained. Apply using dashboard Reconcile when ready. Arbitrary channel entry, credential editing and command toggles are unavailable here.'
         elif view == 'diagnostics':
+            registered = sum(len(p['commands']) for p in plugins) if plugins is not None else 'Unavailable'
+            enabled = sum(len(p['commands']) for p in plugins if p['enabled']) if plugins is not None else 'Unavailable'
             rows = [('Local lifecycle', self.manager.state(clone.bot_id).label),
                     ('Startup attempts', str(self.manager.state(clone.bot_id).attempts)),
                     ('Last lifecycle failure', 'Recorded · inspect controller #Errors privately' if self.manager.state(clone.bot_id).last_error else 'None recorded locally'),
@@ -123,6 +118,12 @@ class CloneControlCentre:
                     ('Last activity', observation['activity']),
                     ('Configuration status', metadata['configuration_status'] if metadata else 'Unavailable'),
                     ('Failed revision', str(metadata['last_failed_revision']) if metadata and metadata['last_failed_revision'] else 'None observed'),
+                    ('Created', self.date(clone.created_at)),
+                    ('Desired / applied revision', f"{metadata['desired_revision']} / {metadata['applied_revision']}" if metadata else 'Unavailable'),
+                    ('Lifecycle generation', str(clone.lifecycle_generation)),
+                    ('Registered / enabled commands', f'{registered} / {enabled}'),
+                    ('Enabled plugins', str(sum(bool(p['enabled']) for p in plugins if p['slug'] != 'navigation')) if plugins is not None else 'Unavailable'),
+                    ('Per-worker CPU / RAM', 'Unavailable · workers share this process'),
                     ('Worker logs', 'Unavailable · raw errors hidden'),
                     ('Lifecycle admission history', 'Available via Recent activity; not worker completion')]
             note = 'If configuration is pending or failed, review setup with the existing profile editor and lifecycle controls. Missing local observation is not proof of a remote failure. Raw errors and credentials are deliberately hidden.'
