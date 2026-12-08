@@ -117,8 +117,8 @@ def test_help_with_a_command_name_opens_that_commands_page():
 
     assert screen.rich_text.startswith("<h2>/encode</h2>")
     assert "<table" in screen.rich_text
-    assert "Encoding &amp; files" in screen.rich_text      # the section it belongs to
-    assert "help:encoding-files:0" in callbacks(screen.keyboard)
+    assert "Media tools" in screen.rich_text      # the section it belongs to
+    assert "help:media-tools:0" in callbacks(screen.keyboard)
     assert "help:all" in callbacks(screen.keyboard)
 
 
@@ -362,7 +362,8 @@ def test_help_category_has_direct_command_detail_buttons():
     from agent.ui.screens import help_section_screen, SCREENS
     screen = help_section_screen('Essentials', make_user(), Theme(), active={'start', 'help', 'ping'})
     controls = [value for value in callbacks(screen.keyboard) if value and value.startswith('help:command:')]
-    assert 'help:command:ping' in controls
+    assert controls == []
+    assert '/ping' in screen.rich_text
     assert len(controls) <= 8
     for value in controls:
         assert value in SCREENS
@@ -412,7 +413,8 @@ def test_all_help_pages_have_finite_read_only_command_routes():
                 screen = help_section_screen(title, make_user(), Theme(), active=active, page=page)
                 selected = visible[page * HELP_PAGE_SIZE:(page + 1) * HELP_PAGE_SIZE]
                 details = [value for value in callbacks(screen.keyboard) if value.startswith('help:command:')]
-                assert details == ['help:command:' + name for name in selected]
+                assert details == []
+                assert all('/' + name in screen.rich_text for name in selected)
                 for value in callbacks(screen.keyboard):
                     assert value in SCREENS and len(value.encode('utf-8')) <= 64
                 assert all(len(row) <= 2 for row in screen.keyboard.inline_keyboard)

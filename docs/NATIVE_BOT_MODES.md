@@ -1560,3 +1560,23 @@ Exact patch **2,822 passed** in 31.49 seconds; working tree **2,904 passed** in
 28.69 seconds, disposable real storage and no skips. Changed-file static/whitespace
 checks passed. No live Telegram visual validation, production calls, deployment or
 merge. This is a bounded clone UI improvement; broader rewrite remains ongoing.
+
+### Remove misleading mixed Encoding & files help card
+
+User identified the mixed encoding/channel-link card as unwanted. Removed its
+old title and copy; separated actual media tools from Channel links so /genlink,
+legacy /links and /revoke no longer appear under encoding. Removed slash-command
+button grids from controller category help too (worker grids were already removed).
+Replaced verbose/premature 'Tap a command below' footer with concise /help lookup
+guidance. Kept actual command registration, stored files, issued links and legacy
+revocation intact; this is a presentation cleanup, not destructive feature removal.
+Existing exact-command routes still validate and work. Module-specific functional
+Music/group buttons are not changed.
+
+New category separation/no-command-button regression failed before implementation.
+Updated navigation tests to verify each command remains visible exactly once in
+its table and exact lookup routes remain valid, rather than requiring removed
+button grids. Exact patch **2,823 passed** in 27.64 seconds; working tree **2,905
+passed** in 28.53 seconds, disposable real storage, no skips. Offline preview
+regenerated. Static/whitespace checks passed. Unrelated playforce help work remains
+unstaged. No live Telegram visual validation, production changes, merge or deploy.

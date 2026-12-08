@@ -122,7 +122,7 @@ def test_more_group_features_have_focused_routes_and_real_examples():
         assert example in screen.rich_text
         assert limit in screen.rich_text
         assert 'Examples' in screen.rich_text
-        assert any(b.callback_data.startswith('help:command:') for row in screen.keyboard.inline_keyboard for b in row)
+        assert not any(b.callback_data.startswith('help:command:') for row in screen.keyboard.inline_keyboard for b in row)
 
 
 def test_module_guides_omit_examples_for_commands_missing_from_registry():

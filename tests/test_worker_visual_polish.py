@@ -132,3 +132,16 @@ def test_fiona_inspired_home_groups_tools_without_duplicate_help_navigation():
     help_page = overview(None, theme, active={'encode', 'warn'}, help_mode=True)
     assert not any(b.callback_data == 'menu:help' for row in help_page.keyboard.inline_keyboard for b in row)
     assert any(b.callback_data == 'menu:home' for row in help_page.keyboard.inline_keyboard for b in row)
+
+
+def test_controller_help_separates_channel_links_from_media_without_command_buttons():
+    from agent.ui.screens import help_lookup_screen, help_section_screen, HELP_SECTIONS
+    theme = Theme()
+    assert all(title != 'Encoding & files' for _, title, _ in HELP_SECTIONS)
+    active = {'genlink', 'links', 'revoke', 'encode', 'rename'}
+    screen = help_lookup_screen('genlink', None, theme, active=active)
+    assert 'Encoding &amp; files' not in screen.rich_text
+    links = help_section_screen('Channel links', None, theme, active=active)
+    assert '/genlink' in links.rich_text and '/encode' not in links.rich_text
+    assert 'Tap a command below' not in links.rich_text
+    assert not any(b.text.startswith('/') for row in links.keyboard.inline_keyboard for b in row)

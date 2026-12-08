@@ -81,12 +81,10 @@ Command  What it does
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /start · 💡 /help
-- 💡 /ping · 💡 /gu
 - 📁 All sections
 - ⬅️ Back to menu
 
@@ -185,12 +183,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /tagall · 💡 /eall
-- 💡 /tagabort
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu
@@ -218,12 +214,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /approve · 💡 /unapprove
-- 💡 /approval · 💡 /approved
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu
@@ -251,12 +245,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /warn · 💡 /warns
-- 💡 /warnlimit · 💡 /warntime
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu
@@ -285,13 +277,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /blocklist · 💡 /addblocklist
-- 💡 /rmblocklist · 💡 /blocklistmode
-- 💡 /blocklistdelete
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu
@@ -318,12 +307,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /setwelcome · 💡 /welcome
-- 💡 /goodbye
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu
@@ -351,12 +338,10 @@ Group-visible help only. Opening this page does not change settings; administrat
 
 ─────
 
-Page 1 of 1 · Tap a command below for details · All commands accept / ! . # $ % & ? · Choose another category or return to your workspace.
+Page 1 of 1 · Send /help followed by a command name for usage.
 ```
 
 Buttons (row order):
-- 💡 /newfed · 💡 /myfeds
-- 💡 /joinfed · 💡 /chatfed
 - ⬅️ Back to Group management
 - 📁 All sections
 - ⬅️ Back to menu

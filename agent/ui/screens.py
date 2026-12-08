@@ -148,15 +148,15 @@ HELP_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     (
         "gear",
-        "Encoding & files",
+        "Media tools",
         (
             "encode", "compress", "sample", "toaudio", "screens",
             "mediainfo", "autorename", "rename", "testrename", "clean",
             "setthumb", "delthumb", "viewthumb",
             "setcaption", "viewcaption", "set_del_word", "rem_del_word", "set_repl_word", "rem_repl_word",
-            "genlink", "links", "revoke",
         ),
     ),
+    ("link", "Channel links", ("genlink", "links", "revoke")),
     (
         "box",
         "Vault & downloads",
@@ -476,7 +476,8 @@ def help_section_screen(title: str, user, theme: Theme, *, active: set[str] | No
                 "Clones": "Create and manage your own bot workspace. Creation and startup require an active Premium entitlement.",
                 "Music (voice chat)": "Build your queue and control playback. Availability depends on this group’s plugin and player settings.",
                 "Vault & downloads": "Save, find and retrieve your files. Use private chat for personal file details.",
-                "Encoding & files": "Prepare your media, refine filenames and manage share links.",
+                "Media tools": "Prepare videos, filenames and captions. Choose a command for usage in Help.",
+                "Channel links": "Create managed channel links. Existing file links can still be listed and revoked.",
                 "Community & premium": "Community tools, reports and your plan. Administrative actions stay permission-protected.",
             }.get(title, "Explore the tools below. Each action checks the permissions it needs.")
             if visible
@@ -506,7 +507,7 @@ def help_section_screen(title: str, user, theme: Theme, *, active: set[str] | No
     blocks.append(rich_hr())
     blocks.append(
         rich_footer(
-            f"Page {page + 1} of {pages} · Tap a command below for details · All commands accept / ! . # $ % &amp; ? · Choose another category or return to your workspace."
+            f"Page {page + 1} of {pages} · Send /help followed by a command name for usage."
         )
     )
     return Screen("\n".join(blocks), _section_keyboard(title, page, pages, theme=theme, commands=selected, active=active))
@@ -515,9 +516,6 @@ def help_section_screen(title: str, user, theme: Theme, *, active: set[str] | No
 def _section_keyboard(title=None, page=0, pages=1, *, theme=None, commands=(), active=None) -> InlineKeyboardMarkup:
     theme = theme or Theme()
     navigation = []
-    for offset in range(0, len(commands), 2):
-        navigation.append([theme.button('/' + name, icon='help', callback_data=f'help:command:{name}')
-                           for name in commands[offset:offset + 2]])
     if title and pages > 1:
         buttons = []
         slug = section_slug(title)
@@ -621,7 +619,7 @@ def help_lookup_screen(
     if query and query not in DESCRIPTIONS:
         # Short category names should work without knowing the display title.
         aliases = {"music": "Music (voice chat)", "vault": "Vault & downloads",
-                   "media": "Encoding & files", "groups": "Group management",
+                   "media": "Media tools", "links": "Channel links", "groups": "Group management",
                    "federation": "Federations", "greetings": "Welcome & goodbye"}
         title = aliases.get(query)
         if title:

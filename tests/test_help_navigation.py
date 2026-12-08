@@ -19,9 +19,8 @@ def test_every_command_remains_reachable_once_across_pages():
         seen = []
         for page in range(pages):
             screen = help_section_screen(title, None, Theme(), page=page)
-            seen += [button.callback_data.removeprefix('help:command:')
-                     for row in screen.keyboard.inline_keyboard for button in row
-                     if button.callback_data.startswith('help:command:')]
+            import re
+            seen += re.findall(r'<tr><td><code>(?:Reply )?/([a-z0-9_]+)(?:[^<]*)</code>', screen.rich_text.split('<b>How it works</b>')[0])
             for row in screen.keyboard.inline_keyboard:
                 for button in row:
                     assert button.callback_data in SCREENS
