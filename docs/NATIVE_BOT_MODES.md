@@ -1525,3 +1525,20 @@ no skips. Existing offline preview regenerated with no resulting change to its
 fixtures. Changed-file static/whitespace checks passed. No live Telegram appearance
 validation, production calls, deployment or merge. Remaining UI and product-policy
 work is not claimed complete; premium benefits/prices remain unchanged.
+
+### Fiona-inspired compact workspace navigation
+
+Read-only reference inspection recorded in REFERENCE_ADOPTION. Implemented one
+primary onboarding action, paired workspace rows, secondary availability/about
+row and context-appropriate Help/Home action using existing worker builders.
+Removed redundant self-help navigation on help root. No command grids/copy actions,
+new font subsystem, reference source imports, dependency or authorization changes.
+Clone features remain existing native infrastructure, not imported reference code.
+
+New grouping/navigation regression failed before implementation; all 96 worker
+tests pass. Exact patch **2,821 passed** in 33.65 seconds; full working tree
+**2,903 passed** in 33.77 seconds, disposable real storage and no skips. Existing
+offline preview regenerated with no fixture changes. Changed-file static/whitespace
+checks passed. No live Telegram visual/provider validation, deploy or merge.
+Broader bot/clone UI review remains ongoing. Workspace ref/index drift backed up
+under /tmp/fiona-backup and reconciled without resetting persistent files.

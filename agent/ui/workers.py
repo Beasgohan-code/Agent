@@ -153,11 +153,19 @@ def overview(user, theme, *, active=None, help_mode=False):
     body = panel(title, icon=theme.emoji(icon), subtitle='Explore your tools' if help_mode else 'Quick start', table=Table(headers=('Tools', 'Try' if help_mode else 'What you can do'), rows=tuple(rows)),
                  lines=lines, note='Choose a tool below for instructions.' if not help_mode else 'Group actions require administrator permissions. Optional tools require owner approval and group activation.',
                  footer='/help command · More detail for any available command')
-    keys = [[button(theme, slug)] for slug in visible]
+    # One primary action, paired workspaces, then secondary navigation.
+    # Labels navigate to real screens; no slash-command/copy shortcuts.
+    keys = []
     if visible and not help_mode:
-        keys.insert(0, [theme.button('Get started', icon='bolt', callback_data=f'worker:guide:{visible[0]}', style=ButtonStyle.PRIMARY)])
-    keys.append([theme.button('Availability', icon='stats', callback_data='worker:availability')])
-    keys.append([theme.button('How to use', icon='question', callback_data=CB_HELP, style=ButtonStyle.PRIMARY), theme.button('About', icon='info', callback_data='worker:about')])
+        keys.append([theme.button('Get started', icon='bolt', callback_data=f'worker:guide:{visible[0]}', style=ButtonStyle.PRIMARY)])
+    tools = [button(theme, slug) for slug in visible]
+    keys.extend(tools[index:index+2] for index in range(0, len(tools), 2))
+    keys.append([theme.button('Availability', icon='stats', callback_data='worker:availability'),
+                 theme.button('About', icon='info', callback_data='worker:about')])
+    keys.append([theme.button('Home' if help_mode else 'How to use',
+                             icon='home' if help_mode else 'question',
+                             callback_data=CB_HOME if help_mode else CB_HELP,
+                             style=ButtonStyle.PRIMARY)])
     return Screen(body, Keyboard(keys))
 
 

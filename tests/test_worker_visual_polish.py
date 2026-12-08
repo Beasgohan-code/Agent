@@ -118,3 +118,17 @@ def test_worker_home_is_task_first_but_help_keeps_command_examples():
     assert 'worker:linkshare:0' in str(home.keyboard)
     assert 'worker:guide:linkshare' in str(home.keyboard)
     assert not any(b.copy_text for row in home.keyboard.inline_keyboard for b in row)
+
+
+def test_fiona_inspired_home_groups_tools_without_duplicate_help_navigation():
+    theme = Theme(worker_plugins=('encoder', 'linkshare', 'ai_agent'))
+    screen = overview(None, theme, active={'encode', 'genlink', 'ask', 'warn'})
+    rows = screen.keyboard.inline_keyboard
+    assert rows[0][0].callback_data == 'worker:guide:encoder'
+    tool_rows = [row for row in rows if any((b.callback_data or '').startswith(('worker:encoder:', 'worker:linkshare:', 'worker:ai_agent:', 'worker:moderation:')) for b in row)]
+    assert [len(row) for row in tool_rows] == [2, 2]
+    assert sum(b.callback_data == 'menu:help' for row in rows for b in row) <= 1
+    assert all(not b.copy_text and '/' not in b.text for row in rows for b in row)
+    help_page = overview(None, theme, active={'encode', 'warn'}, help_mode=True)
+    assert not any(b.callback_data == 'menu:help' for row in help_page.keyboard.inline_keyboard for b in row)
+    assert any(b.callback_data == 'menu:home' for row in help_page.keyboard.inline_keyboard for b in row)

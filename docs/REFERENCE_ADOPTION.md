@@ -274,3 +274,21 @@ Premium feature/pricing migration remains pending explicit product decisions.
 Existing Free/Premium/Clone Pro allowances and Owner access stay unchanged; do not
 invent new limits/prices, advertise unenforced perks or equate bot premium with
 Telegram Premium. Delegated admins, subscription UI and logger review remain open.
+
+### Fiona simple/elegant navigation reference
+
+User named Beasgohan-code/Fiona as UI and broader bot reference. Read-only review
+pinned main revision `3a56002f9ed74d209c5ea2e1a4008b29c848a410`. Inspected
+music/AoiMusic/utils/inline/start.py, music/AoiMusic/plugins/bot/help.py and
+waifu/aoiwaifu/modules/start.py. No clone-named paths found in the reviewed full
+tree; do not claim a reference clone implementation was imported. GitHub reports
+no license identifier; no upstream source imported or executed.
+
+Adapted the useful primary-action/compact-row hierarchy into existing worker
+navigation: onboarding first, paired workspace buttons, availability/about grouped,
+and one Help or Home action. Help no longer links to itself as its main next step.
+Existing reviewed icons, callbacks, task-first copy and unknown-registration states
+retained. Did not copy reference repo promotion, media fetching or language picker;
+prior user restrictions still apply. Existing native clone lifecycle and entitlement
+logic unchanged. This is a first navigation adaptation, not full-bot/clone parity
+or a claim of perfect/live-validated UI.
