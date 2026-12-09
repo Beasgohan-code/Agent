@@ -43,3 +43,23 @@ The larger working-tree count includes unrelated pending work. It is not the pub
 This is a focused clone-studio UX increment, not a claim that every command reply has been redesigned. The shared command handlers, provider errors, broader worker feature editors and live Telegram appearance still need their own scoped reviews. The guide is not an automated readiness checklist and intentionally does not display fabricated completion ticks or fleet-wide uptime. The setup journey label describes stages, not a persisted cross-restart progress tracker.
 
 No live Telegram calls, deployments or production data changes were used for this verification. Lifecycle confirmations and the audited configuration writer remain unchanged. Unrelated premium, music, packaging and localization work is preserved outside this increment.
+
+## Numbered Wzgram wizard follow-up
+
+Setup panels now display the current phase of the existing state machine:
+
+1. Template
+2. Connect bot
+3. Design
+4. Credentials if needed
+5. Channels
+6. Permissions
+7. Final review
+
+Identity editors share Design; Music consent/session and AI key/model share the credential phase. Optional inputs can be skipped by the existing flow, so phase numbers describe position rather than completed readiness checks. Back navigation updates the displayed phase from actual state. Creation-in-progress is still protected by the existing admission checks; no clickable step-jump controls bypass validation. Managed import starts at Connect bot, while final review still requires explicit Create.
+
+Wzgram remains pinned to `3.1.7`; its public Python namespace is `pyrogram`. The wizard uses its native inline button styles and the existing themed custom-emoji/Unicode fallback layer. Shared wizard Continue, consent and permission actions have primary styling; Back and Cancel remain available through existing nonce-bound routes. Plain intermediate credential/channel transition prompts now use numbered wizard panels too. Error and completed-result messages are not mislabeled as active wizard steps.
+
+Verification: **2,980 passed** in the combined checkout and **2,898 passed** in isolated selectively staged source. The focused setup/UX run passed **132 tests**. Added coverage maps every input phase, keeps secrets out of progress labels, and verifies native buttons with Unicode fallback. Compile, touched-module pyflakes and whitespace checks passed. Session logs: `/tmp/wizard-working-full.log`, `/tmp/wizard-isolated-full.log`.
+
+No live Telegram rendering or deployment is implied. Drafts remain expiring, in-memory sessions, not persistent or resumable across controller restarts. Unrelated pending work remains excluded.
