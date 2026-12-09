@@ -137,10 +137,32 @@ class CloneSetup:
         kwargs['subtitle'] = progress + (' · ' + subtitle if subtitle else '')
         return panel(title, **kwargs)
 
+    def step_help(self, state):
+        """Only static guidance and expiry metadata; never draft credentials."""
+        guidance = {
+            'token': 'Use a bot token from BotFather, not a user session. Send it only in this private chat. Verification does not prove human BotFather ownership.',
+            'music_consent': 'A user session grants account access, not just voice access. Use a dedicated account you control and continue only with its holder’s consent.',
+            'music_session': 'Send only an authorized dedicated-account session. Never send a phone number, password or OTP. Revoke exposed sessions in Telegram Devices.',
+            'ai_key': 'Use your own provider API key. Setup does not make a paid test request. Provider charges and model access depend on your account.',
+            'ai_model': 'Enter a provider model identifier, not another API key. Model availability and billing depend on your provider.',
+            'log': 'A log channel is optional: send its negative numeric ID or type skip. You and the clone must administer a supplied channel.',
+            'storage': 'The archive destination is required for the selected FileStore setup. You and the clone must administer it, and the bot must be able to post.',
+            'permissions': 'Review the declared permissions before continuing. Group tools still require separate owner approval and administrator activation.',
+            'confirm': 'Create rechecks credentials, identity, capacity and channel rights. Creation can start work; opening help does not create anything.',
+        }
+        text = guidance.get(state.step, 'Use the current buttons to choose your configuration. Back may clear dependent inputs so they can be validated again.')
+        if state.step.startswith('identity_'):
+            text = 'Use plain presentation text, never credentials. Name allows 80 characters; welcome, help and about allow 1000. Theme accepts native or unicode. Type default to restore the template value.'
+        return self.wizard_panel(state, 'Help for this step', icon=self.ctx.theme.emoji('info'),
+            lines=[text], table=kv_table([('Draft time remaining', f'{max(0, int(state.expires - time.monotonic()))} seconds')]),
+            note='Opening help does not extend expiry or save configuration. Credential-message deletion is best effort. Drafts do not survive a controller restart.',
+            footer='Return to continue · /cancel discards this private draft')
+
     def keyboard(self, state, options):
         rows = [[self.ctx.theme.button(label, icon='back' if action.startswith(('input_back:', 'token_back', 'identity_back')) else 'arrow',
                     style=ButtonStyle.PRIMARY if action in ('apply', 'permissions_continue', 'music_consent') else ButtonStyle.DEFAULT,
                     callback_data=f'csetup:{state.nonce}:{action}')] for label, action in options]
+        rows.append([self.ctx.theme.button('Help for this step', icon='info', callback_data=f'csetup:{state.nonce}:help:{state.step}')])
         rows.append([self.ctx.theme.button('Cancel setup', icon='back', callback_data=f'csetup:{state.nonce}:cancel')])
         return Keyboard(rows)
 
@@ -715,6 +737,20 @@ class CloneSetup:
         if not allowed:
             self.cancel(user_id)
             await query.answer('Clone access is no longer available.', show_alert=True)
+            return
+        if action.startswith(('help:', 'resume:')):
+            kind, _, source = action.partition(':')
+            if source != state.step or state.step == 'starting':
+                await query.answer('Use the current setup step. Open /clone to resume.', show_alert=True)
+                return
+            if kind == 'help':
+                await edit(query, self.step_help(state), reply_markup=Keyboard([
+                    [self.ctx.theme.button('Return to this step', icon='back',
+                        callback_data=f'csetup:{state.nonce}:resume:{state.step}')],
+                    [self.ctx.theme.button('Cancel setup', icon='back', callback_data=f'csetup:{state.nonce}:cancel')]]))
+            else:
+                await self.resume(query.message, state)
+            await query.answer()
             return
         if action == 'managed_create':
             await self.managed_creation(client, query, state)

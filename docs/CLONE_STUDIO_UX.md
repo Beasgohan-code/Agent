@@ -63,3 +63,11 @@ Wzgram remains pinned to `3.1.7`; its public Python namespace is `pyrogram`. The
 Verification: **2,980 passed** in the combined checkout and **2,898 passed** in isolated selectively staged source. The focused setup/UX run passed **132 tests**. Added coverage maps every input phase, keeps secrets out of progress labels, and verifies native buttons with Unicode fallback. Compile, touched-module pyflakes and whitespace checks passed. Session logs: `/tmp/wizard-working-full.log`, `/tmp/wizard-isolated-full.log`.
 
 No live Telegram rendering or deployment is implied. Drafts remain expiring, in-memory sessions, not persistent or resumable across controller restarts. Unrelated pending work remains excluded.
+
+## Context-aware wizard help
+
+The shared step keyboard now includes **Help for this step**. It explains token handling, assistant consent, session safety, provider keys/models, optional log channels, required archive channels and permissions using static copy, without rendering draft credentials. The help panel includes remaining draft time and explicitly states that reading help does not extend expiry or save configuration.
+
+Help provides a native Wzgram **Return to this step** button plus Cancel. Both help and return callbacks include the source step as well as the setup nonce. Once the state advances, obsolete help/return controls are rejected; creation-in-progress does not accept them. Return re-renders the current step through the existing resume implementation, without changing configuration or skipping input validation. Template preview and final-review dedicated keyboards remain unchanged in this increment; help is exposed on shared input/permission keyboards.
+
+Regression holds draft state/expiry constant while opening help, verifies credentials are absent, returns through the existing resume path and rejects obsolete/expired controls. Verification: **2,981 passed** combined checkout, **2,899 passed** isolated audit source; focused setup/UX suite **133 passed**. Compile, touched-source pyflakes and staged whitespace checks passed. Logs: `/tmp/wizard-help-working.log`, `/tmp/wizard-help-isolated.log`. No live Telegram or production calls; unrelated pending changes preserved.
