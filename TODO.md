@@ -15,7 +15,9 @@
 - [x] Add source-step-bound Back/Cancel controls to credential/channel prompts, resumes and validation errors; clear downstream inputs for revalidation without extending draft expiry.
 - [x] Add owner-private dashboard identity inputs with preview/confirm/cancel, expiry and revision/generation-fenced canonical saves.
 - [x] Add named template workspaces and enabled-observed feature cards, module-specific workflows/requirements, working configuration/diagnostics navigation and fenced optional-feature removal.
-- [ ] Expand specialized operational editors beyond the existing shared configuration controls; no unsupported per-feature settings are advertised.
+- [x] Add validated channel-destination entry through the existing preview/save editor: clone-owned credentials, identity/channel-rights checks at preview and save, pending revisions and existing clear controls.
+- [x] Bind Save to an individual preview; keep Cancel usable while remote validation is pending and reject superseded in-flight inputs.
+- [ ] Expand other specialized operational editors beyond the existing shared configuration controls; no unsupported per-feature settings are advertised.
 - [x] Allow enabled commandless compatibility plugins at clone startup; retain disabled/missing-plugin rejection. Replace FileStore worker command advertising with existing-link guidance.
 - [x] Migrate obsolete archive-creation contracts to removal assertions; retain real-storage existing-link delivery, replay, revocation, partial-ledger, attachment and tenant tests. Live Telegram delivery remains unverified.
 - [x] Resolve the retirement and integration failure set without restoring removed creation commands or skipping tests.

@@ -177,3 +177,199 @@ def test_feature_removal_requires_owner_preview_and_fenced_save(tmp_path):
                 await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
             await db.close()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('case', ['valid', 'syntax', 'wrong_bot', 'wrong_chat', 'not_channel', 'owner_rights', 'bot_rights', 'post_rights', 'save_rights', 'cancel_during_check'])
+def test_destination_editor_uses_clone_authority_and_rechecks_before_save(tmp_path, case):
+    from unittest.mock import AsyncMock
+    from test_clone import FakeMessage
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='destination-editor:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(ctx.settings, store)
+            centre = CloneControlCentre(ctx, manager)
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('filestore',), factory_template='filestore_pro'), owner_limit=3, total_limit=5)
+            generation = store.get(111111111).lifecycle_generation
+            route = f'111111111:dest:storage_channel:1:{generation}'
+            checks = []
+            saving = [False]
+            async def api(token, method, **kwargs):
+                assert token == TOKEN_A and token != ctx.settings.bot_token
+                checks.append((method, kwargs))
+                if case == 'cancel_during_check':
+                    centre.identity_drafts.pop(MEMBER, None)
+                if method == 'getMe':
+                    return dict(id=999999999 if case == 'wrong_bot' else 111111111, is_bot=True)
+                if method == 'getChat':
+                    return dict(id=-100999 if case == 'wrong_chat' else kwargs['chat_id'], type='group' if case == 'not_channel' else 'channel')
+                if method == 'getChatMember':
+                    is_bot = kwargs['user_id'] == 111111111
+                    denied = (case == 'owner_rights' and not is_bot) or (case == 'bot_rights' and is_bot)
+                    return dict(status='member' if denied else 'administrator',
+                        can_post_messages=case != 'post_rights' and not (case == 'save_rights' and saving[0]))
+                raise AssertionError(method)
+            ctx.clone_setup.api = AsyncMock(side_effect=api)
+            await centre.press(None, private_query('cc:' + route, 999), route)
+            assert not centre.identity_drafts
+            await centre.press(None, private_query('cc:' + route), route)
+            assert MEMBER in centre.identity_drafts
+            message = FakeMessage('invalid' if case == 'syntax' else '-100777')
+            await centre.receive_identity(None, message)
+            assert store.get(111111111).storage_channel is None
+            assert (await manager.configuration.read(111111111))['desired_revision'] == 1
+            if case not in ('valid', 'save_rights'):
+                assert not centre.identity_drafts.get(MEMBER, {}).get('value')
+                if case == 'syntax':
+                    ctx.clone_setup.api.assert_not_awaited()
+                assert TOKEN_A not in ' '.join(message.replies)
+                return
+            draft = centre.identity_drafts[MEMBER]
+            assert draft['value'] == -100777
+            assert 'Preview' in message.replies[-1]
+            saving[0] = True
+            save = '111111111:identity_save:' + draft['nonce']
+            await centre.press(None, private_query('cc:' + save), save)
+            await store.aall()
+            if case == 'valid':
+                assert store.get(111111111).storage_channel == -100777
+                metadata = await manager.configuration.read(111111111)
+                assert metadata['desired_revision'] == 2 and metadata['applied_revision'] == 0
+                assert sum(method == 'getChat' for method, _ in checks) == 2
+            else:
+                assert store.get(111111111).storage_channel is None
+                assert (await manager.configuration.read(111111111))['desired_revision'] == 1
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
+            await db.close()
+    asyncio.run(scenario())
+
+
+def test_identity_save_is_bound_to_the_specific_preview(tmp_path):
+    from test_clone import FakeMessage
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='identity-preview:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(ctx.settings, store)
+            centre = CloneControlCentre(ctx, manager)
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('encoder',)), owner_limit=3, total_limit=5)
+            generation = store.get(111111111).lifecycle_generation
+            route = f'111111111:identity:name:1:{generation}'
+            await centre.press(None, private_query('cc:' + route), route)
+            await centre.receive_identity(None, FakeMessage('First preview'))
+            old = centre.identity_drafts[MEMBER]['nonce']
+            await centre.receive_identity(None, FakeMessage('Second preview'))
+            assert centre.identity_drafts[MEMBER]['nonce'] != old
+            save = '111111111:identity_save:' + old
+            await centre.press(None, private_query('cc:' + save), save)
+            assert (await manager.configuration.read(111111111))['desired_revision'] == 1
+            assert store.get(111111111).name == ''
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
+            await db.close()
+    asyncio.run(scenario())
+
+
+def test_destination_preview_races_do_not_save_or_replace_newer_inputs(tmp_path):
+    from unittest.mock import AsyncMock
+    from test_clone import FakeMessage
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='destination-race:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(ctx.settings, store)
+            centre = CloneControlCentre(ctx, manager)
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('encoder',)), owner_limit=3, total_limit=5)
+            generation = store.get(111111111).lifecycle_generation
+            route = f'111111111:dest:log_channel:1:{generation}'
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def api(token, method, **kwargs):
+                if method == 'getMe':
+                    return dict(id=111111111, is_bot=True)
+                if method == 'getChat':
+                    if kwargs['chat_id'] == -100111:
+                        entered.set()
+                        await release.wait()
+                    return dict(id=kwargs['chat_id'], type='channel')
+                return dict(status='administrator', can_post_messages=True)
+            ctx.clone_setup.api = AsyncMock(side_effect=api)
+            await centre.press(None, private_query('cc:' + route), route)
+            first = asyncio.create_task(centre.receive_identity(None, FakeMessage('-100111')))
+            await entered.wait()
+            await centre.receive_identity(None, FakeMessage('-100222'))
+            second_nonce = centre.identity_drafts[MEMBER]['nonce']
+            release.set()
+            await first
+            assert centre.identity_drafts[MEMBER]['value'] == -100222
+            assert centre.identity_drafts[MEMBER]['nonce'] == second_nonce
+            # A new invalid input also invalidates the older successful preview.
+            await centre.receive_identity(None, FakeMessage('invalid'))
+            stale_save = '111111111:identity_save:' + second_nonce
+            await centre.press(None, private_query('cc:' + stale_save), stale_save)
+            assert (await manager.configuration.read(111111111))['desired_revision'] == 1
+            # Archive destinations are unavailable when FileStore is not selected.
+            await centre.press(None, private_query(f'cc:111111111:dest:storage_channel:1:{generation}'),
+                               f'111111111:dest:storage_channel:1:{generation}')
+            assert centre.identity_drafts[MEMBER]['field'] == 'log_channel'
+            # No private text may be collected from a group origin.
+            group_message = FakeMessage('-100333')
+            group_message.chat.id = -100999
+            assert not await centre.receive_identity(None, group_message)
+            assert centre.identity_drafts[MEMBER]['value'] is None
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
+            await db.close()
+    asyncio.run(scenario())
+
+
+def test_destination_cancel_button_remains_valid_during_remote_validation(tmp_path):
+    from unittest.mock import AsyncMock
+    from test_clone import FakeMessage
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='destination-cancel:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(ctx.settings, store)
+            centre = CloneControlCentre(ctx, manager)
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('encoder',)), owner_limit=3, total_limit=5)
+            generation = store.get(111111111).lifecycle_generation
+            route = f'111111111:dest:log_channel:1:{generation}'
+            opening = private_query('cc:' + route)
+            await centre.press(None, opening, route)
+            cancel = opening.edits[-1][1].inline_keyboard[0][0].callback_data.split(':', 1)[1]
+            entered, release = asyncio.Event(), asyncio.Event()
+            async def api(token, method, **kwargs):
+                entered.set()
+                await release.wait()
+                if method == 'getMe':
+                    return dict(id=111111111, is_bot=True)
+                if method == 'getChat':
+                    return dict(id=kwargs['chat_id'], type='channel')
+                return dict(status='administrator', can_post_messages=True)
+            ctx.clone_setup.api = AsyncMock(side_effect=api)
+            message = FakeMessage('-100111')
+            task = asyncio.create_task(centre.receive_identity(None, message))
+            await entered.wait()
+            await centre.press(None, private_query('cc:' + cancel), cancel)
+            assert MEMBER not in centre.identity_drafts
+            release.set()
+            await task
+            assert not any('Preview' in text for text in message.replies)
+            assert (await manager.configuration.read(111111111))['desired_revision'] == 1
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
+            await db.close()
+    asyncio.run(scenario())

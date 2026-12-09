@@ -125,7 +125,12 @@ class CloneControlCentre:
                     for field, label in (('name', 'Display name'), ('welcome_text', 'Welcome'),
                                         ('help_text', 'Help introduction'), ('about_text', 'About'), ('presentation_style', 'Emoji theme'))]
                 keys.extend(edits[index:index+2] for index in range(0, len(edits), 2))
-            note = 'Channel resets preview before saving a pending revision; existing copies are retained. Apply using dashboard Reconcile when ready. Arbitrary channel entry, credential editing and command toggles are unavailable here.'
+            if metadata and metadata['desired_revision'] > 0:
+                destinations = [self.ui_button('Set archive channel' if field == 'storage_channel' else 'Set log channel', icon='gear',
+                    callback_data=f'cc:{clone.bot_id}:dest:{field}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')
+                    for field in self.destination_fields(clone)]
+                keys.append(destinations)
+            note = 'Channel resets preview before saving a pending revision; existing copies are retained. Apply using dashboard Reconcile when ready. Destination edits verify clone identity and channel administration at preview and save. Credential editing and command toggles are unavailable here.'
         elif view == 'diagnostics':
             registered = sum(len(p['commands']) for p in plugins) if plugins is not None else 'Unavailable'
             enabled = sum(len(p['commands']) for p in plugins if p['enabled']) if plugins is not None else 'Unavailable'
@@ -392,8 +397,43 @@ class CloneControlCentre:
             logger.warning('#Errors Clone feature removal unconfirmed')
             await query.answer('Feature control unavailable or stale. Refresh the dashboard before retrying.', show_alert=True)
 
+    def destination_fields(self, clone):
+        from .profiles import plugins_for
+        selected = clone.selected_plugins or plugins_for(clone.profile, self.manager._settings)
+        return ('log_channel', 'storage_channel') if 'filestore' in selected else ('log_channel',)
+
+    async def validate_destination(self, clone, field, text):
+        """Verify only this clone's Telegram identity and destination authority.
+
+        Reused at preview and save; never uses the controller's bot credential.
+        The existing setup API owns transport bounds and safe error messages.
+        """
+        from .setup import SetupError
+        if field not in self.destination_fields(clone) or not isinstance(text, str) or not re.fullmatch(r'-[1-9][0-9]{0,18}', text):
+            raise SetupError('Send a valid negative channel ID for an available destination.')
+        channel = int(text)
+        if not -(2**63) < channel < 0:
+            raise SetupError('Channel ID is outside the supported range.')
+        api = self.ctx.clone_setup.api
+        me = await api(clone.token, 'getMe')
+        if me.get('id') != clone.bot_id or me.get('is_bot') is not True:
+            raise SetupError('The clone bot identity was not confirmed.')
+        chat = await api(clone.token, 'getChat', chat_id=channel)
+        if chat.get('id') != channel or chat.get('type') != 'channel':
+            raise SetupError('That destination was not confirmed as the requested channel.')
+        for uid in (clone.owner_id, clone.bot_id):
+            member = await api(clone.token, 'getChatMember', chat_id=channel, user_id=uid)
+            if member.get('status') not in ('administrator', 'creator'):
+                raise SetupError('Both the clone and its saved owner must administer the channel.')
+            if uid == clone.bot_id and member.get('status') != 'creator' and member.get('can_post_messages') is not True:
+                raise SetupError('The clone must have permission to post in the channel.')
+        return channel
+
+    def current_draft(self, uid, draft):
+        return self.identity_drafts.get(uid) is draft and draft['expires'] > time.monotonic()
+
     async def receive_identity(self, client, message):
-        """Collect plain copy only. Saving always requires a separate fenced callback."""
+        """Collect non-secret configuration input; saving requires a fenced callback."""
         uid = getattr(getattr(message, 'from_user', None), 'id', None)
         draft = self.identity_drafts.get(uid)
         if not draft or getattr(getattr(message, 'chat', None), 'id', None) != uid:
@@ -409,6 +449,11 @@ class CloneControlCentre:
             return True
         if text.startswith('/'):
             return False
+        # A new input invalidates prior confirmations before any storage/network yield.
+        draft['input_version'] = draft.get('input_version', 0) + 1
+        input_version = draft['input_version']
+        draft['value'] = None
+        draft['nonce'] = secrets.token_hex(8)
         limit = 80 if draft['field'] == 'name' else 1000
         if not text or len(text) > limit or any(ord(c) < 32 and c not in '\n\t' for c in text):
             await rich.reply(message, f'Send plain text of at most {limit} characters, default, or /cancel.')
@@ -423,26 +468,39 @@ class CloneControlCentre:
             self.identity_drafts.pop(uid, None)
             await rich.reply(message, 'Clone ownership or configuration changed, or storage is unavailable. Reopen Configuration. Nothing was saved.')
             return True
-        from .catalog import validate_identity_text
-        try:
-            validate_identity_text(draft['field'], text)
-            if any(secret and secret in text for secret in (clone.token, clone.ai_api_key, clone.assistant_session)):
-                raise ValueError
-        except ValueError:
+        is_destination = draft['field'] in ('log_channel', 'storage_channel')
+        if is_destination:
             try:
-                await message.delete()
+                value = await self.validate_destination(clone, draft['field'], text)
             except Exception:
-                pass
-            await rich.reply(message, 'Use plain presentation text, never credentials. Nothing was saved.')
+                await rich.reply(message, 'Channel verification failed. Check the ID and both administrators’ rights, then retry or cancel. Nothing saved.')
+                return True
+        else:
+            from .catalog import validate_identity_text
+            try:
+                validate_identity_text(draft['field'], text)
+                if any(secret and secret in text for secret in (clone.token, clone.ai_api_key, clone.assistant_session)):
+                    raise ValueError
+            except ValueError:
+                try:
+                    await message.delete()
+                except Exception:
+                    pass
+                await rich.reply(message, 'Use plain presentation text, never credentials. Nothing was saved.')
+                return True
+            value = ('native' if draft['field'] == 'presentation_style' else '') if text.lower() == 'default' else text
+        if not self.current_draft(uid, draft) or draft['input_version'] != input_version:
             return True
-        draft['value'] = ('native' if draft['field'] == 'presentation_style' else '') if text.lower() == 'default' else text
-        body = panel('Preview identity change', table=kv_table([
-            ('Field', draft['field'].replace('_', ' ')), ('Proposed text', draft['value'] or 'Template default'),
+        # Each preview invalidates all earlier Save buttons, including pending inputs.
+        draft['value'] = value
+        draft['nonce'] = secrets.token_hex(8)
+        body = panel('Preview destination change' if is_destination else 'Preview identity change', table=kv_table([
+            ('Field', draft['field'].replace('_', ' ')), ('Proposed value', str(draft['value']) if is_destination else draft['value'] or 'Template default'),
             ('Expected revision', str(draft['revision']))]),
             note='Not saved yet. Save creates a pending revision; use Reconcile separately to apply it. This does not change the Telegram profile.')
-        keys = InlineKeyboardMarkup([[self.ui_button('Save identity', icon='gear',
+        keys = InlineKeyboardMarkup([[self.ui_button('Save change', icon='gear',
             callback_data=f'cc:{clone.bot_id}:identity_save:{draft["nonce"]}')],
-            [self.ui_button('Cancel edit', icon='back', callback_data=f'cc:{clone.bot_id}:identity_cancel:{draft["nonce"]}')]])
+            [self.ui_button('Cancel edit', icon='back', callback_data=f'cc:{clone.bot_id}:identity_cancel:{draft.get("cancel_nonce", draft["nonce"])}')]])
         await rich.reply(message, body, reply_markup=keys)
         return True
 
@@ -461,23 +519,31 @@ class CloneControlCentre:
                     raise ConfigurationWriteError('This editor is stale. Refresh Configuration.')
                 if getattr(self.ctx, 'clone_setup', None) and self.ctx.clone_setup.active(uid):
                     raise ConfigurationWriteError('Finish or cancel your active clone setup first.')
+                is_destination = field in ('log_channel', 'storage_channel')
+                if is_destination and field not in self.destination_fields(clone):
+                    raise ConfigurationWriteError('That destination is not used by this clone.')
                 now = time.monotonic()
                 self.identity_drafts = {user: item for user, item in self.identity_drafts.items() if item['expires'] > now}
                 if len(self.identity_drafts) >= 100 and uid not in self.identity_drafts:
                     raise ConfigurationWriteError('Identity editing is busy. Try later.')
                 self.identity_drafts[uid] = dict(bot_id=clone.bot_id, field=field, revision=revision,
-                    generation=generation, expires=now+600, nonce=secrets.token_hex(8), value=None)
-                await rich.edit(query, panel('Edit clone identity', lines=[
+                    generation=generation, expires=now+600, nonce=secrets.token_hex(8), cancel_nonce=secrets.token_hex(8), value=None)
+                await rich.edit(query, panel('Edit channel destination' if is_destination else 'Edit clone identity', lines=[
+                    *(['Send the negative channel ID. You and this clone must administer it; the clone must be able to post.',
+                       'Channel access is checked now and again on Save. Use existing Clear controls to unset a destination.'] if is_destination else []),
                     ('Send native or unicode for the emoji theme.' if field == 'presentation_style' else 'Send plain text for ' + field.replace('_', ' ') + '.'),
                     'Limit: ' + ('80' if field == 'name' else '1000') + ' characters. HTML is displayed as text.',
-                    'Send default to restore template copy, or /cancel. Expires in ten minutes.'],
+                    ('Send /cancel to discard this edit. Expires in ten minutes.' if is_destination else
+                     'Send default to restore template copy, or /cancel. Expires in ten minutes.')],
                     note='Your next text becomes a preview only. Credentials are never needed here.'),
                     reply_markup=InlineKeyboardMarkup([[self.ui_button('Cancel edit', icon='back',
-                        callback_data=f'cc:{clone.bot_id}:identity_cancel:{self.identity_drafts[uid]["nonce"]}')], self.navigation(clone)]))
+                        callback_data=f'cc:{clone.bot_id}:identity_cancel:{self.identity_drafts[uid]["cancel_nonce"]}')], self.navigation(clone)]))
             else:
                 draft = self.identity_drafts.get(uid)
+                accepted_nonces = ((draft['nonce'], draft.get('cancel_nonce', draft['nonce']))
+                                   if draft and saving[2] == 'identity_cancel' else (draft['nonce'],) if draft else ())
                 if (not draft or draft['bot_id'] != clone.bot_id or draft['expires'] <= time.monotonic()
-                        or not secrets.compare_digest(draft['nonce'], saving[3])):
+                        or not any(secrets.compare_digest(nonce, saving[3]) for nonce in accepted_nonces)):
                     raise ConfigurationWriteError('This identity draft expired or was replaced. Reopen Configuration.')
                 if saving[2] == 'identity_cancel':
                     self.identity_drafts.pop(uid, None)
@@ -488,10 +554,16 @@ class CloneControlCentre:
                         raise ConfigurationWriteError('Finish or cancel active clone setup first.')
                     if draft['value'] is None:
                         raise ConfigurationWriteError('Send text and review the preview before saving.')
+                    value, nonce = draft['value'], draft['nonce']
+                    if draft['field'] in ('log_channel', 'storage_channel'):
+                        await self.validate_destination(clone, draft['field'], str(value))
+                    if not self.current_draft(uid, draft) or draft['nonce'] != nonce or draft['value'] != value:
+                        raise ConfigurationWriteError('The preview changed. Review the latest preview before saving.')
                     result = await self.manager.configuration.write(clone.bot_id, actor_id=uid,
                         expected_revision=draft['revision'], expected_generation=draft['generation'],
-                        request_id='identity_' + draft['nonce'], changes={draft['field']: draft['value']}, owner_only=True)
-                    self.identity_drafts.pop(uid, None)
+                        request_id='identity_' + draft['nonce'], changes={draft['field']: value}, owner_only=True)
+                    if self.identity_drafts.get(uid) is draft:
+                        self.identity_drafts.pop(uid, None)
                     await self.store.aall()
                     current = self.store.get(clone.bot_id)
                     if current is None or current.owner_id != uid:
@@ -515,6 +587,10 @@ class CloneControlCentre:
         if removal:
             self.identity_drafts.pop(uid, None)
             await self.remove_feature(query, uid, removal)
+            return
+        destination_open = re.fullmatch(r'([0-9]{6,12}):dest:(log_channel|storage_channel):([0-9]{1,12}):([0-9]{1,12})', rest)
+        if destination_open:
+            await self.edit_identity(query, uid, destination_open, None)
             return
         identity_open = re.fullmatch(r'([0-9]{6,12}):identity:(name|welcome_text|help_text|about_text|presentation_style|style):([0-9]{1,12}):([0-9]{1,12})', rest)
         identity_save = re.fullmatch(r'([0-9]{6,12}):(identity_save|identity_cancel):([a-f0-9]{16})', rest)

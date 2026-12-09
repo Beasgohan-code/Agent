@@ -59,3 +59,35 @@ Verified source milestone: `0792185`. Full working-tree suite: **2956 passed**, 
 This milestone intentionally excludes unrelated pending premium-policy changes, broader assistant-session format support, music changes, language files, packaging and other working-tree edits. The committed session verifier therefore retains its existing accepted format. Never infer that an unrelated dirty feature was published because the combined local suite also passes.
 
 No Telegram bot, assistant account, channel, AI provider or live mobile client was contacted for verification. Session/API-key templates retain their deployment, consent and provider requirements. Workers still share an in-process runtime; this is not an OS isolation claim. Drafts expire in memory and are abandoned safely on controller restart; durable cross-restart onboarding is not implemented. The shared configuration controls are functional; additional specialized operational editors are still explicitly outstanding. No production-readiness, live voice-playback or full external-integration completion claim is made.
+
+
+## Follow-up: verified channel-destination editor
+
+Configuration now supports entering a log channel, plus an archive channel only
+when the clone selects FileStore. This extends the same non-secret input draft,
+preview/cancel UI and canonical configuration writer, not a second settings store.
+Existing Clear controls remain the way to unset a destination.
+
+At both preview and Save, the existing bounded setup transport uses **that clone's
+own token** to confirm bot identity, the exact requested channel, saved-owner and
+bot administration, and the bot's posting permission. A successful preview is
+not a durable authorization grant: Save checks again, then the writer fences
+owner, desired revision and lifecycle generation. Rights can still change after
+verification; the saved destination is not a future-delivery guarantee. Reconcile
+remains separate, and no test message or archive creation is performed.
+
+Each new input invalidates earlier Save buttons before asynchronous work starts.
+Preview nonces rotate, overlapping checks cannot replace newer input, and Save
+checks that its preview did not change during validation. A separate draft-bound
+Cancel remains usable during remote checks; cancellation, navigation, expiry and
+replacement prevent delayed validation from publishing an actionable preview.
+No new editor draft is durable across a controller restart.
+
+Coverage uses mocked Telegram responses and real disposable storage: malformed
+IDs, wrong bot/channel identity, wrong chat type, missing administrator/posting
+rights, rights lost before Save, foreign/group callers, unsupported destinations,
+superseded inputs, stale Save controls and in-flight cancellation. This is not
+live Telegram/channel-rights proof. Follow-up verification: **2969 passed** in the combined working tree and
+**2887 passed** in a separate clean export of the selectively staged source,
+both with no skips. Static checks and whitespace checks passed. Previous
+milestone counts above remain historical evidence for their named commit.
