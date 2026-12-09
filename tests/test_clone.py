@@ -379,7 +379,8 @@ def test_the_files_profile_is_the_file_machinery(tmp_path):
 
     plugins = set(profiles.plugins_for("files", Settings.from_env(ENV)))
 
-    assert {"filestore", "leech", "linkshare", "renamer"} <= plugins
+    assert {"filestore", "leech", "linkshare"} <= plugins
+    assert "renamer" not in plugins
     assert not plugins & {"moderation", "music", "premium"}
 
 
@@ -389,7 +390,8 @@ def test_a_clone_starts_with_the_plugins_its_profile_names(tmp_path):
 
     settings = FakeBot.made[0].settings
 
-    assert settings.plugins == ("filestore", "leech", "linkshare", "renamer", "postmaker")
+    assert settings.plugins == ("filestore", "leech", "linkshare", "postmaker")
+    assert "renamer" not in settings.plugins
     assert settings.db_scope == "clone:111111111"
 
 

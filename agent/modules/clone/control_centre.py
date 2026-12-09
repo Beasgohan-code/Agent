@@ -105,7 +105,7 @@ class CloneControlCentre:
                 rows.append(('Setup checklist', '\n'.join(template.setup_checklist)))
             note = 'Local observation is not fleet-wide online status. Registered commands do not prove provider readiness or group activation.'
         elif view == 'configuration':
-            rows = [('Template', template_title), ('Profile', clone.profile), ('Selected features', ', '.join(clone.selected_plugins) or 'Legacy profile selection'),
+            rows = [('Template', template_title), ('Profile', clone.profile), ('Selected features', ', '.join(clone.selected_plugins) or ('Group Management only' if clone.factory_template else 'Legacy profile selection')),
                     ('Group Management', 'Mandatory · always available'),
                     ('Archive channel', str(clone.storage_channel) if clone.storage_channel else 'Not configured'),
                     ('Log channel', str(clone.log_channel) if clone.log_channel else 'Not configured'),
@@ -113,7 +113,7 @@ class CloneControlCentre:
                     ('Applied revision', str(metadata['applied_revision']) if metadata else 'Unavailable'),
                     ('Pending revision', str(metadata['pending_revision']) if metadata and metadata['pending_revision'] is not None else 'None observed'),
                     ('Last applied', self.date(metadata['last_applied_at']) if metadata else 'Unavailable')]
-            keys = [[self.ui_button('Existing profile editor', icon='gear', callback_data=f'clone:{clone.bot_id}:profile')]]
+            keys = [] if clone.factory_template else [[self.ui_button('Existing profile editor', icon='gear', callback_data=f'clone:{clone.bot_id}:profile')]]
             if metadata and metadata['desired_revision'] > 0:
                 resets = [self.ui_button(label, icon='gear', callback_data=f'cc:{clone.bot_id}:reset:{field}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')
                           for field, label in (('log_channel', 'Clear log channel'), ('storage_channel', 'Clear archive channel')) if getattr(clone, field) is not None]
@@ -399,7 +399,7 @@ class CloneControlCentre:
 
     def destination_fields(self, clone):
         from .profiles import plugins_for
-        selected = clone.selected_plugins or plugins_for(clone.profile, self.manager._settings)
+        selected = clone.selected_plugins if clone.selected_plugins or clone.factory_template else plugins_for(clone.profile, self.manager._settings)
         return ('log_channel', 'storage_channel') if 'filestore' in selected else ('log_channel',)
 
     async def validate_destination(self, clone, field, text):
@@ -434,7 +434,10 @@ class CloneControlCentre:
 
     async def receive_identity(self, client, message):
         """Collect non-secret configuration input; saving requires a fenced callback."""
-        uid = getattr(getattr(message, 'from_user', None), 'id', None)
+        user = getattr(message, 'from_user', None)
+        uid = getattr(user, 'id', None)
+        if type(uid) is not int or uid <= 0 or getattr(user, 'is_bot', False) or getattr(message, 'sender_chat', None) is not None:
+            return False
         draft = self.identity_drafts.get(uid)
         if not draft or getattr(getattr(message, 'chat', None), 'id', None) != uid:
             return False
@@ -465,8 +468,12 @@ class CloneControlCentre:
                     (clone.configuration_revision, clone.lifecycle_generation) != (draft['revision'], draft['generation'])):
                 raise ValueError('stale')
         except Exception:
+            if self.identity_drafts.get(uid) is not draft:
+                return True
             self.identity_drafts.pop(uid, None)
             await rich.reply(message, 'Clone ownership or configuration changed, or storage is unavailable. Reopen Configuration. Nothing was saved.')
+            return True
+        if not self.current_draft(uid, draft) or draft['input_version'] != input_version:
             return True
         is_destination = draft['field'] in ('log_channel', 'storage_channel')
         if is_destination:
@@ -580,7 +587,9 @@ class CloneControlCentre:
         user = getattr(query, 'from_user', None)
         uid = getattr(user, 'id', None)
         origin = getattr(query, 'message', None)
-        if type(uid) is not int or uid <= 0 or getattr(getattr(origin, 'chat', None), 'id', None) != uid:
+        if (type(uid) is not int or uid <= 0 or getattr(user, 'is_bot', False)
+                or getattr(origin, 'sender_chat', None) is not None
+                or getattr(getattr(origin, 'chat', None), 'id', None) != uid):
             await query.answer('Open /mybots privately as yourself.', show_alert=True)
             return
         removal = re.fullmatch(r'([0-9]{6,12}):(feature_remove|feature_save|fr|fs):([a-z_]{1,24}):([0-9]{1,12}):([0-9]{1,12})', rest)

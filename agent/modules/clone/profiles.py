@@ -4,7 +4,7 @@ Profiles select optional features, not whether a bot can protect groups.
 The shell and mandatory group-management core are added by module selection.
 
 * ``standard`` — deployment-selected optional features.
-* ``files`` — file store, leech, links, rename and post.
+* ``files`` — existing archive delivery, leech, links and post.
 * ``tiny`` — no optional features.
 
 ``ops`` and ``clone`` are stripped from every restricted profile on purpose: a
@@ -25,7 +25,6 @@ FILE_PLUGINS: tuple[str, ...] = (
     "filestore",
     "leech",
     "linkshare",
-    "renamer",
     "postmaker",
 )
 
@@ -79,7 +78,7 @@ def describe(profile: str | None) -> str:
     """What the profile means, in one sentence."""
     return {
         STANDARD: "Runs the same plugins as this bot.",
-        FILES: "Group core plus file store, leech, links, rename and post.",
+        FILES: "Group core plus existing archive delivery, leech, links and post.",
         TINY: "Group core and navigation, without optional tools.",
     }[clean(profile)]
 

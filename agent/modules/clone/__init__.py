@@ -499,6 +499,9 @@ def build(ctx):
     # -- the panel buttons -------------------------------------------------
     async def _profile_press(client, query, target: Clone, action: str, extra: str, presser) -> None:
         """Pick a profile; a running clone is restarted so it takes effect."""
+        if target.factory_template and action != 'back':
+            await query.answer('Factory clones use explicit features, not inherited profiles. Open the clone dashboard to review feature controls.', show_alert=True)
+            return
         if action == "back":
             text, keyboard = _panel(target.owner_id)
             await _redraw(query, client, text, keyboard)

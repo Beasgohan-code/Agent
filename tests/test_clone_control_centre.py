@@ -278,3 +278,48 @@ def test_factory_dashboard_controls_fit_maximum_identity_and_revision_sizes(tmp_
                     if button.callback_data:
                         assert len(button.callback_data.encode()) <= 64
     asyncio.run(scenario())
+
+
+def test_editor_rejects_nonpersonal_identities_before_any_storage_access(tmp_path):
+    from unittest.mock import AsyncMock
+    from agent.modules.clone.control_centre import CloneControlCentre
+    import time
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        centre = CloneControlCentre(ctx, ctx.clones)
+        centre.store.aall = AsyncMock(side_effect=AssertionError('must reject before storage'))
+        for uid, is_bot, sender_chat in ((True, False, None), (0, False, None), (MEMBER, True, None),
+                                         (MEMBER, False, SimpleNamespace(id=-100))):
+            draft = dict(bot_id=111111111, field='name', expires=time.monotonic()+600, value='untouched', nonce='a'*16)
+            centre.identity_drafts[uid] = draft
+            message = FakeMessage('new name', uid=uid)
+            message.chat.id = uid
+            message.from_user.is_bot = is_bot
+            message.sender_chat = sender_chat
+            assert not await centre.receive_identity(None, message)
+            assert draft['value'] == 'untouched'
+            query = private_query('cc:111111111:home', uid)
+            query.from_user.is_bot = is_bot
+            query.message.sender_chat = sender_chat
+            await centre.press(None, query, '111111111:home')
+            assert not query.edits
+        centre.store.aall.assert_not_awaited()
+    asyncio.run(scenario())
+
+
+def test_factory_clone_rejects_legacy_profile_conversion(tmp_path):
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        clone = Clone(111111111, MEMBER, TOKEN_A, selected_plugins=(), factory_template='encoder_studio', profile='standard')
+        ctx.clones._store.add(clone)
+        request = private_query('clone:111111111:p:standard')
+        await ctx.actions.dispatch(None, request)
+        assert request.answers[-1][1]
+        assert 'explicit features' in request.answers[-1][0]
+        assert ctx.clones._store.get(clone.bot_id).selected_plugins == ()
+        assert ctx.clones.profile(clone.bot_id) == 'custom'
+        card = private_query('cc:111111111:configuration')
+        await ctx.actions.dispatch(None, card)
+        assert 'Group Management only' in card.edits[-1][0]
+        assert not any(b.callback_data == 'clone:111111111:profile' for row in card.edits[-1][1].inline_keyboard for b in row)
+    asyncio.run(scenario())

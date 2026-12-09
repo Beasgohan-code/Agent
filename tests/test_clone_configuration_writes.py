@@ -253,3 +253,27 @@ def test_factory_identity_revision_validation_and_owner_isolation(tmp_path):
                 await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', scope + ':%')
             await db.close()
     asyncio.run(scenario())
+
+
+def test_factory_empty_selection_stays_explicit_across_configuration_reload(tmp_path):
+    from dataclasses import replace
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='audit-empty:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(replace(ctx.settings, plugins=('encoder', 'leech')), store)
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('encoder',), factory_template='encoder_studio'), owner_limit=3, total_limit=5)
+            await manager.configuration.write(111111111, actor_id=MEMBER, expected_revision=1,
+                request_id='explicit_empty', changes={'profile': 'standard', 'selected_plugins': ()})
+            await store.aall()
+            assert manager.settings_for(store.get(111111111)).plugins == ()
+            pending = await manager.configuration.repository.pending_configuration(111111111, revision=2)
+            assert manager.settings_for(pending).plugins == ()
+            assert pending.factory_template == 'encoder_studio'
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
+            await db.close()
+    asyncio.run(scenario())

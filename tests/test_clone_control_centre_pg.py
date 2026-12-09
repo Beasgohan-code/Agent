@@ -373,3 +373,37 @@ def test_destination_cancel_button_remains_valid_during_remote_validation(tmp_pa
                 await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', db.scope + ':%')
             await db.close()
     asyncio.run(scenario())
+
+
+def test_replaced_editor_survives_an_older_storage_failure(tmp_path):
+    from unittest.mock import AsyncMock
+    from test_clone import FakeMessage
+    async def scenario():
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope='audit-editor:' + uuid.uuid4().hex)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'ctx')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            centre = CloneControlCentre(ctx, CloneManager(ctx.settings, store))
+            await store.aadd(Clone(111111111, MEMBER, TOKEN_A, selected_plugins=('encoder',)), owner_limit=3, total_limit=5)
+            generation = store.get(111111111).lifecycle_generation
+            route = f'111111111:identity:name:1:{generation}'
+            await centre.press(None, private_query('cc:' + route), route)
+            entered, release = asyncio.Event(), asyncio.Event()
+            original = store.aall
+            async def failing():
+                entered.set()
+                await release.wait()
+                raise RuntimeError('PRIVATE_STORAGE_ERROR')
+            store.aall = AsyncMock(side_effect=failing)
+            old = asyncio.create_task(centre.receive_identity(None, FakeMessage('Old input')))
+            await entered.wait()
+            replacement = dict(centre.identity_drafts[MEMBER], nonce='b'*16)
+            centre.identity_drafts[MEMBER] = replacement
+            release.set()
+            await old
+            assert centre.identity_drafts[MEMBER] is replacement
+            store.aall = original
+        finally:
+            await db.close()
+    asyncio.run(scenario())

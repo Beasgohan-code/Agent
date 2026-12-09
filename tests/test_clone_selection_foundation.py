@@ -514,3 +514,17 @@ def test_template_preview_uses_current_extra_features_not_just_preset(tmp_path):
         assert 'Encoder, Post maker' not in wizard.template_review(state)
         assert not wizard.store.all()
     asyncio.run(scenario())
+
+
+def test_empty_factory_selection_never_falls_back_to_parent_plugins(tmp_path):
+    from dataclasses import replace
+    ctx, _, _ = build(tmp_path)
+    ctx.clones._settings = replace(ctx.settings, plugins=('leech', 'encoder'),
+                                   ai_api_key='parent-api-secret', session_string='parent-session')
+    clone = Clone(111111111, MEMBER, TOKEN_A, selected_plugins=(),
+                  factory_template='encoder_studio', profile='standard')
+    settings = ctx.clones.settings_for(clone)
+    assert settings.plugins == ()
+    assert settings.ai_api_key is None and settings.session_string is None
+    from agent.modules.clone.control_centre import CloneControlCentre
+    assert CloneControlCentre(ctx, ctx.clones).destination_fields(clone) == ('log_channel',)

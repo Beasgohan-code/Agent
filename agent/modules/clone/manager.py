@@ -85,7 +85,7 @@ class CloneManager:
         except ValueError:
             raise CloneError('Invalid clone presentation configuration.') from None
         selection = ()
-        if clone.selected_plugins:
+        if clone.selected_plugins or clone.factory_template:
             from ...platform.selection import SelectionError
             capabilities = {'postgresql'} if self._settings.database_url else set()
             try:
@@ -126,7 +126,7 @@ class CloneManager:
             # bot and the last writer would silently win.
             db_scope=f"clone:{clone.bot_id}",
             plugins=selection
-            if clone.selected_plugins else profiles.plugins_for(clone.profile, self._settings),
+            if clone.selected_plugins or clone.factory_template else profiles.plugins_for(clone.profile, self._settings),
         )
 
     # -- lifecycle --------------------------------------------------------
@@ -197,7 +197,7 @@ class CloneManager:
         settings = getattr(entry[0], "settings", None) if entry else None
         if settings is None:
             clone = self._store.get(bot_id)
-            return "custom" if clone and clone.selected_plugins else profiles.clean(getattr(clone, "profile", None))
+            return "custom" if clone and (clone.selected_plugins or clone.factory_template) else profiles.clean(getattr(clone, "profile", None))
         plugins = tuple(getattr(settings, "plugins", ()) or ())
         for name in profiles.ORDER:
             if plugins == tuple(profiles.plugins_for(name, self._settings)):
