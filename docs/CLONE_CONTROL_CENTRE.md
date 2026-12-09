@@ -146,3 +146,16 @@ Late callbacks with no queue remain ignored; group activation is checked before 
 Replied Telegram media resolution now has a 45-second outer download deadline, progress-time maximum-byte check and returned-file size check using the existing 20 MiB module limit (an application admission limit, not a universal Telegram transfer capability claim). Missing size metadata does not waive the actual-file check. Invalid noninteger/negative advertised size rejects before download; advertised oversized files also reject. Returned paths must refer directly to nonempty regular files, not symlinks/directories/missing files. Resolver does not delete an arbitrary returned path. Cancellation propagates; timeout/download failures use redacted guidance and category/type logging.
 
 This selects only the local-media bounded tail/imports from the pending source resolver, not song-name search, refreshed origins or remote stream admission. No provider/assistant permissions or network policy changes. Path checks occur at admission and are not a filesystem sandbox or atomic guarantee against later replacement. No general temporary-file retention cleanup is added; owned download cleanup remains separate work. Live downloads/audio remain unverified.
+
+## Clone Factory 2.0 extension (in progress)
+
+The ten-template catalog, setup identity inputs, saved template labels and
+worker-local welcome/help/about projection extend these same components.
+Identity writes use the canonical configuration writer and do not acknowledge
+an applied revision automatically. Template workspaces now provide enabled-observed module cards, workflow instructions
+and confirmed optional-feature removal using the canonical writer. Deeper
+per-feature operational editors are not advertised. Configuration also provides
+identity input with preview, expiry, cancel and revision/generation-fenced saves;
+worker application remains a separate reconciliation action. See
+[implementation status and test evidence](CLONE_FACTORY_2.md) and the root
+[active ledger](../TODO.md) before treating this as release-ready.

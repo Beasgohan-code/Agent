@@ -1580,3 +1580,23 @@ button grids. Exact patch **2,823 passed** in 27.64 seconds; working tree **2,90
 passed** in 28.53 seconds, disposable real storage, no skips. Offline preview
 regenerated. Static/whitespace checks passed. Unrelated playforce help work remains
 unstaged. No live Telegram visual validation, production changes, merge or deploy.
+
+
+### Clone Factory milestone — retirement integration gate resolved
+
+The previous 68-failure retirement baseline above is historical, not the current
+verification result. Factory milestone `0792185` migrates obsolete creation
+contracts to permanent-removal assertions while preserving issued-link delivery
+tests against disposable real storage: replay protection, tenant isolation,
+revocation, atomic use limits, selected-message order and uncertain-copy ledgers.
+The exact selectively exported source passed **2874 tests with no skips**;
+the combined working tree passed **2956 with no skips**. No creation command,
+parser, upload watcher or collector was restored to satisfy old tests. Native
+stored-file delivery and attachment behavior remain tested independently.
+
+FileStore is commandless compatibility delivery, not a newly provisioned archive
+service. Its gated deep-link route is inventoried separately from dispatcher
+handlers, so runtime disable/re-enable works without adding upload handlers.
+Live Telegram delivery is unverified. See [Clone Factory status](CLONE_FACTORY_2.md)
+for the local milestone, exclusions and remaining external validation. No merge,
+deployment, production data mutation or broad working-tree staging was performed.
