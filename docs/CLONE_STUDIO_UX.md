@@ -1,0 +1,45 @@
+# Clone studio UX increment
+
+## Delivered
+
+### Create with a clear action hierarchy
+
+The template preview now shows the design-to-create journey. Continue is the single primary action; identity editors use compact two-column rows. Extra features and template changes stay separate from the primary action. Cancel remains on its own last row.
+
+Final review emphasizes that creation is deliberate. Create clone is the single primary action, with Edit plugins and Back to permissions grouped beneath it. All callbacks retain the current setup nonce and the existing authorization, expiry, capacity and credential checks. No credentials are rendered in these controls.
+
+### Understand the worker before acting
+
+The dashboard opens with a workspace status and a recommended next step. Guidance prioritizes:
+
+1. Saved stop intent.
+2. A failed configuration status.
+3. Pending or unapplied configuration revisions.
+4. Missing local worker observation.
+5. A locally disconnected client.
+6. An observed local worker, without claiming provider readiness.
+
+Next steps opens a read-only guide covering personalization, revision application, diagnostics, command discovery, group permissions and lifecycle consequences. The guide uses existing canonical owner-private routing. It does not start workers or change saved configuration.
+
+### Discover commands without executing them
+
+Each visible enabled command gets a tappable detail button, with at most two buttons per row. Pagination still limits the visible command set. The existing detail card shows scope, permissions, dependencies, credential names and capabilities; disabled commands remain excluded and stale command cards are revalidated against the actual observed registry.
+
+Opening a detail card does not execute the command. Scope filters and the dashboard return controls remain available. A scope with no commands now has an explicit explanation instead of an unexplained empty table.
+
+## Verification
+
+- Complete combined working-tree suite: **2,978 passed**, 29.36 seconds.
+- Complete isolated selectively staged source suite: **2,896 passed**, 32.08 seconds.
+- Targeted creation/dashboard suites passed during development.
+- Application compile check and touched-module pyflakes checks passed.
+- New regressions cover guidance priorities, private ownership boundaries, read-only browsing, actual command-detail navigation, primary-action hierarchy, nonce retention, unique callbacks, two-column layouts and Telegram's 64-byte callback limit.
+- Existing command-card regression updated to require the newly exposed detail button; its disabled-command and cross-owner protections remain unchanged.
+
+The larger working-tree count includes unrelated pending work. It is not the published patch's test count. Diagnostic logs are session-local: `/tmp/studio-ux-working-final.log` and `/tmp/studio-ux-isolated-final.log`.
+
+## Boundaries and next iterations
+
+This is a focused clone-studio UX increment, not a claim that every command reply has been redesigned. The shared command handlers, provider errors, broader worker feature editors and live Telegram appearance still need their own scoped reviews. The guide is not an automated readiness checklist and intentionally does not display fabricated completion ticks or fleet-wide uptime. The setup journey label describes stages, not a persisted cross-restart progress tracker.
+
+No live Telegram calls, deployments or production data changes were used for this verification. Lifecycle confirmations and the audited configuration writer remain unchanged. Unrelated premium, music, packaging and localization work is preserved outside this increment.

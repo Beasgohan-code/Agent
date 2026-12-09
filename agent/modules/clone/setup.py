@@ -16,6 +16,7 @@ from weakref import WeakValueDictionary
 from dataclasses import dataclass, field, replace
 
 import aiohttp
+from pyrogram.enums import ButtonStyle
 from pyrogram.types import InlineKeyboardButton as Button, InlineKeyboardMarkup as Keyboard
 
 from ...ui.tables import kv_table, panel
@@ -221,8 +222,15 @@ class CloneSetup:
                 ('Emoji theme', 'identity:presentation_style')]
 
     def preview_keyboard(self, state):
-        return self.keyboard(state, [('Continue', 'apply'), ('Extra features', 'extras'),
-            *self.identity_options(), ('Choose another template', 'back_templates')])
+        def button(label, action, icon='gear', style=None):
+            return self.ctx.theme.button(label, icon=icon, style=style,
+                callback_data=f'csetup:{state.nonce}:{action}')
+        rows = [[button('Continue', 'apply', 'arrow', ButtonStyle.PRIMARY)]]
+        edits = [button(label, action) for label, action in self.identity_options()]
+        rows.extend(edits[i:i+2] for i in range(0, len(edits), 2))
+        rows.append([button('Extra features', 'extras'), button('Choose another template', 'back_templates', 'back')])
+        rows.append([button('Cancel setup', 'cancel', 'back')])
+        return Keyboard(rows)
 
     def template_review(self, state):
         info = describe_template(state.factory_template)
@@ -231,6 +239,7 @@ class CloneSetup:
         permissions = ', '.join(sorted({p for m in manifests for p in m.permissions})) or 'None declared'
         credentials = ', '.join(sorted({p for m in manifests for p in m.required_credentials})) or 'None declared'
         return panel(item.title, icon=self.ctx.theme.emoji('bot'),
+            subtitle='Design → Connect → Review → Create · currently designing',
             lines=[html.escape(item.description), '<b>Setup checklist</b>',
                    *[html.escape(step) for step in info['checklist']]],
             table=kv_table([('Selected modules', selection_label(self.plugins(state))),
@@ -259,14 +268,19 @@ class CloneSetup:
         return self.keyboard(state, [('Continue to review', 'permissions_continue'), ('Back to features', 'permissions_back')])
 
     def review_keyboard(self, state):
-        options = [('Edit plugins', 'edit_plugins'), ('Create clone', 'create')]
+        def button(label, action, icon, style=None):
+            return self.ctx.theme.button(label, icon=icon, style=style,
+                callback_data=f'csetup:{state.nonce}:{action}')
+        rows = [[button('Create clone', 'create', 'bolt', ButtonStyle.PRIMARY)],
+                [button('Edit plugins', 'edit_plugins', 'gear')]]
         if state.factory_template:
-            options.append(('Back to permissions', 'review_back'))
-        return self.keyboard(state, options)
+            rows[-1].append(button('Back to permissions', 'review_back', 'back'))
+        rows.append([button('Cancel setup', 'cancel', 'back')])
+        return Keyboard(rows)
 
     def review(self, state):
         return panel('Clone review', icon=self.ctx.theme.emoji('diamond'),
-            subtitle=f"{self.ctx.theme.emoji('shield')} Verify before creating · isolated bot setup",
+            subtitle=f"{self.ctx.theme.emoji('shield')} Final review · create only when you are ready",
             table=kv_table([
                 ('Bot', '@' + state.username if state.username else str(state.bot_id)),
                 ('Owner', str(state.user_id)), ('Plugins', selection_label(self.plugins(state))),

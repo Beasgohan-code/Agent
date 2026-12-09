@@ -323,3 +323,72 @@ def test_factory_clone_rejects_legacy_profile_conversion(tmp_path):
         assert 'Group Management only' in card.edits[-1][0]
         assert not any(b.callback_data == 'clone:111111111:profile' for row in card.edits[-1][1].inline_keyboard for b in row)
     asyncio.run(scenario())
+
+
+def test_next_steps_are_read_only_private_and_actionable(tmp_path):
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        store = ctx.clones._store
+        store.add(Clone(111111111, MEMBER, TOKEN_A, disabled=True, name='<unsafe>'))
+        for view in ('home', 'guide'):
+            query = private_query(f'cc:111111111:{view}')
+            await ctx.actions.dispatch(None, query)
+            text, keyboard = query.edits[-1]
+            assert 'Stop intent saved' in text
+            assert 'Start' in text
+            assert TOKEN_A not in text
+            for row in keyboard.inline_keyboard:
+                assert len(row) <= 2
+                for button in row:
+                    if button.callback_data:
+                        assert len(button.callback_data.encode()) <= 64
+            assert not ctx.clones.running()
+            assert store.get(111111111).disabled
+        for uid, chat in ((OWNER, OWNER), (MEMBER, -100)):
+            query = private_query('cc:111111111:guide', uid)
+            query.message.chat.id = chat
+            await ctx.actions.dispatch(None, query)
+            assert not query.edits
+            assert query.answers[-1][1]
+    asyncio.run(scenario())
+
+
+def test_guidance_prioritizes_saved_intent_and_revision_gaps(tmp_path):
+    from agent.modules.clone.control_centre import CloneControlCentre
+    ctx, _, _ = build(tmp_path)
+    centre = CloneControlCentre(ctx, ctx.clones)
+    clone = Clone(111111111, MEMBER, TOKEN_A)
+    observation = dict(observed=True, connected='Yes')
+    metadata = dict(configuration_status='pending', pending_revision=2, desired_revision=2, applied_revision=1)
+    assert 'awaiting' in centre.guidance(clone, observation, metadata)[0]
+    metadata['configuration_status'] = 'failed'
+    assert 'attention' in centre.guidance(clone, observation, metadata)[0]
+    clone.disabled = True
+    assert centre.guidance(clone, observation, metadata)[0] == 'Stop intent saved'
+    clone.disabled = False
+    assert 'No local' in centre.guidance(clone, dict(observed=False), None)[0]
+    assert 'disconnected' in centre.guidance(clone, dict(observed=True, connected='No'), None)[0]
+    assert 'observed' in centre.guidance(clone, observation, None)[0]
+
+
+def test_command_browser_buttons_only_inspect_enabled_commands(tmp_path):
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        ctx.clones._store.add(Clone(111111111, MEMBER, TOKEN_A))
+        registry = PluginRegistry()
+        async def handler(*args):
+            raise AssertionError('Browsing must never execute commands')
+        registry.register(PluginManifest(slug='encoder', name='Encoder', version='1', description='Encode', commands=('encode',), permissions=('files.read',)), {'encode': handler})
+        registry.register(PluginManifest(slug='leech', name='Leech', version='1', description='Download', commands=('leech',)), {'leech': handler})
+        registry.disable('leech')
+        ctx.clones._running[111111111] = (SimpleNamespace(registry=registry), SimpleNamespace(is_connected=True), '')
+        query = private_query('cc:111111111:commands:0')
+        await ctx.actions.dispatch(None, query)
+        callbacks = [b.callback_data for row in query.edits[-1][1].inline_keyboard for b in row]
+        assert 'cc:111111111:command:encode' in callbacks
+        assert 'cc:111111111:command:leech' not in callbacks
+        detail = private_query('cc:111111111:command:encode')
+        await ctx.actions.dispatch(None, detail)
+        assert '/encode' in detail.edits[-1][0]
+        assert 'No individual command toggles' in detail.edits[-1][0]
+    asyncio.run(scenario())

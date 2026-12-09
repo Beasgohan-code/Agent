@@ -64,6 +64,21 @@ class CloneControlCentre:
             [self.button(clone, 'Cancel', 'home', 'back')]])
         return body, keyboard
 
+    def guidance(self, clone, observation, metadata):
+        """Deterministic local guidance, never a provider readiness verdict."""
+        if clone.disabled:
+            return ('Stop intent saved', 'Review configuration, then choose Start when you want this worker eligible again.')
+        if metadata and metadata['configuration_status'] == 'failed':
+            return ('Configuration needs attention', 'Open Diagnostics, review configuration and retry Reconcile when corrected.')
+        if metadata and (metadata['pending_revision'] is not None or
+                         metadata['desired_revision'] != metadata['applied_revision']):
+            return ('Configuration awaiting application', 'Review the saved changes in Configuration, then confirm Reconcile.')
+        if not observation['observed']:
+            return ('No local worker observation', 'Check Diagnostics before using Start. A worker may be running in another controller.')
+        if observation['connected'] == 'No':
+            return ('Local client disconnected', 'Review Diagnostics before a confirmed Restart; restarting may interrupt work.')
+        return ('Local worker observed', 'Explore Commands and feature guides. Provider readiness and group activation need separate checks.')
+
     async def render(self, clone, view, page=0, *, operation=None, command=None, command_scope='all', feature=None):
         if command_scope not in ('all', 'private', 'group'):
             raise ValueError('Invalid command scope')
@@ -75,13 +90,16 @@ class CloneControlCentre:
         template = FACTORY_TEMPLATES.get(clone.factory_template)
         template_title = template.title if template else 'Custom / legacy configuration'
         if view == 'home':
-            rows = [('Template', template_title), ('Name', clone.name[:80] or 'Not saved'), ('Username', clone.handle[:80]), ('Telegram ID', str(clone.bot_id)),
+            headline, next_step = self.guidance(clone, observation, metadata)
+            rows = [('Workspace status', headline), ('Recommended next step', next_step)]
+            rows += [('Template', template_title), ('Name', clone.name[:80] or 'Not saved'), ('Username', clone.handle[:80]), ('Telegram ID', str(clone.bot_id)),
                     ('Local lifecycle', self.manager.state(clone.bot_id).label),
                     ('Local worker', 'Observed in this controller' if observation['observed'] else 'Not observed in this controller'),
                     ('Desired intent', 'Stopped' if clone.disabled else 'Start eligible; subject to entitlement and validation'),
                     ('Configuration', metadata['configuration_status'] if metadata else 'Unavailable · legacy local record'),
                     ('Last activity', observation['activity'])]
-            keys = [[self.button(clone, 'Commands', 'commands:0', 'search'), self.button(clone, 'Plugins', 'plugins:0', 'gear')],
+            keys = [[self.button(clone, 'Next steps', 'guide', 'bolt'), self.button(clone, 'Refresh status', 'home', 'stats')],
+                    [self.button(clone, 'Commands', 'commands:0', 'search'), self.button(clone, 'Plugins', 'plugins:0', 'gear')],
                     [self.button(clone, 'Configuration', 'configuration', 'gear'), self.button(clone, 'Diagnostics', 'diagnostics', 'stats')],
                     [self.button(clone, 'Refresh', 'home', 'stats'), self.button(clone, 'Recent activity', 'activity:0', 'info')]]
             if metadata and metadata['desired_revision'] > 0:
@@ -104,6 +122,20 @@ class CloneControlCentre:
                 keys.extend(cards[index:index+2] for index in range(0, len(cards), 2))
                 rows.append(('Setup checklist', '\n'.join(template.setup_checklist)))
             note = 'Local observation is not fleet-wide online status. Registered commands do not prove provider readiness or group activation.'
+        elif view == 'guide':
+            headline, next_step = self.guidance(clone, observation, metadata)
+            rows = [('Now', headline), ('Your next action', next_step),
+                    ('1 · Personalize', 'Set the display name, welcome, help, about and emoji theme in Configuration.'),
+                    ('2 · Review application', 'Compare desired and applied revisions. Saving is not worker application; Reconcile is separately confirmed.'),
+                    ('3 · Check the worker', 'Diagnostics reports local observations only. Missing telemetry is not proof of fleet-wide downtime.'),
+                    ('4 · Try a command', 'Open Commands, choose a scope and inspect a command. Send it to the clone, not this controller.'),
+                    ('5 · Prepare groups', 'Grant only required admin rights. Optional group features need owner approval and group administrator activation.'),
+                    ('6 · Keep control', 'Stop preserves configuration. Restart may interrupt work. Delete does not erase delivered messages or retained data.')]
+            if template:
+                rows.extend((f'Template check {i}', text) for i, text in enumerate(template.setup_checklist, 1))
+            keys = [[self.button(clone, 'Configuration', 'configuration', 'gear'), self.button(clone, 'Diagnostics', 'diagnostics', 'stats')],
+                    [self.button(clone, 'Explore commands', 'commands:0', 'search'), self.button(clone, 'Recent activity', 'activity:0', 'info')]]
+            note = 'This checklist is guidance, not an automated readiness test. Opening a guide never starts a worker, changes configuration or sends a command.'
         elif view == 'configuration':
             rows = [('Template', template_title), ('Profile', clone.profile), ('Selected features', ', '.join(clone.selected_plugins) or ('Group Management only' if clone.factory_template else 'Legacy profile selection')),
                     ('Group Management', 'Mandatory · always available'),
@@ -224,6 +256,11 @@ class CloneControlCentre:
                     from ...platform.menu import DESCRIPTIONS
                     rows = [(markup(f'<code>/{command}</code>'), DESCRIPTIONS.get(command, 'Send this command for current usage.') + '\nPlugin: ' + p['name'] + '\nScope: ' + p['scope'] + '\nPermissions: ' + (', '.join(p['permissions']) or 'None declared')) for p, command in items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
                 if view == 'commands':
+                    command_buttons = [self.button(clone, '/' + cmd, 'command:' + cmd, 'info', literal=True)
+                                       for _, cmd in items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
+                    keys.extend(command_buttons[i:i+2] for i in range(0, len(command_buttons), 2))
+                    if not items:
+                        rows.append(('No commands in this scope', 'Choose another scope. No commands are inferred for an unobserved worker.'))
                     keys.extend([[self.button(clone, label, f'cmds:{value}:0', 'search') for value, label in pair]
                         for pair in ((('all', 'All scopes'), ('private', 'Private')), (('group', 'Groups'),))])
                 paging = []
@@ -629,7 +666,7 @@ class CloneControlCentre:
         scope_match = re.fullmatch(r'([0-9]{6,12}):cmds:(all|private|group):([0-9]{1,4})', rest)
         command_match = re.fullmatch(r'([0-9]{6,12}):command:([a-z0-9_]{1,32})', rest)
         action_match = re.fullmatch(r'([0-9]{6,12}):(ask|run):(start|stop|restart|reconcile|delete):([0-9]{1,12}):([0-9]{1,12})', rest)
-        match = re.fullmatch(r'([0-9]{6,12}):(home|configuration|diagnostics|commands|plugins|activity)(?::([0-9]{1,4}))?', rest)
+        match = re.fullmatch(r'([0-9]{6,12}):(home|guide|configuration|diagnostics|commands|plugins|activity)(?::([0-9]{1,4}))?', rest)
         if not feature_match and not scope_match and not command_match and not action_match and (not match or ((match[2] in ('commands', 'plugins', 'activity')) != (match[3] is not None))):
             await query.answer('That dashboard control is stale.', show_alert=True)
             return

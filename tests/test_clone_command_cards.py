@@ -20,7 +20,7 @@ def test_command_cards_copy_context_and_disabled_staleness(tmp_path):
         ctx.clones._running[111111111] = (SimpleNamespace(registry=registry), SimpleNamespace(is_connected=True), 'test_bot')
         listing = private_query('cc:111111111:commands:0')
         await ctx.actions.dispatch(None, listing)
-        assert 'cc:111111111:command:encode' not in str(listing.edits[-1][1])
+        assert 'cc:111111111:command:encode' in str(listing.edits[-1][1])
         assert '/encode' in listing.edits[-1][0]
         q = private_query('cc:111111111:command:encode')
         await ctx.actions.dispatch(None, q)
