@@ -18,7 +18,11 @@ def test_each_worker_has_a_live_guided_start(slug):
     assert set(copied) <= {'/'+c for c in QUICK_START[slug]}
     assert 'Step' in screen.rich_text
     assert all(len(row) <= 2 for row in screen.keyboard.inline_keyboard)
-    assert callback(f'worker:guide:{slug}', None, theme, active=set()) is None
+    if slug == 'filestore':
+        assert 'permanently retired' in screen.rich_text
+        assert callback(f'worker:guide:{slug}', None, theme, active=set()) is not None
+    else:
+        assert callback(f'worker:guide:{slug}', None, theme, active=set()) is None
 
 
 def test_guides_reject_unselected_and_controller_scope():
@@ -92,10 +96,11 @@ def test_worker_command_details_show_reviewed_usage_and_preparation(slug, comman
 def test_archive_genlink_usage_is_not_confused_with_linkshare_media_reply():
     file = callback('worker:cmd:genlink', None, Theme(worker_plugins=('filestore',)), active={'genlink'})
     share = callback('worker:cmd:genlink', None, Theme(worker_plugins=('linkshare',)), active={'genlink'})
-    assert 'Send the command without arguments' in file.rich_text
-    assert 'register the channel using /settings add ID' in share.rich_text
+    assert file is None  # No archive generation command remains discoverable.
+    assert 'register a managed channel in /settings first' in share.rich_text
     assert 'Reply to a file you own' not in share.rich_text
-    assert 'Owner, private chat' in file.rich_text
+    guide = callback('worker:guide:filestore', None, Theme(worker_plugins=('filestore',)), active=set())
+    assert 'permanently retired' in guide.rich_text
 
 
 def test_usage_guides_are_not_shown_for_unselected_or_stale_commands():

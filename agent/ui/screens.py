@@ -156,12 +156,12 @@ HELP_SECTIONS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "setcaption", "viewcaption", "set_del_word", "rem_del_word", "set_repl_word", "rem_repl_word",
         ),
     ),
-    ("link", "Channel links", ("genlink", "links", "revoke")),
+    ("link", "Channel links", ("genlink", "batch", "links", "revoke")),
     (
         "box",
-        "Vault & downloads",
+        "Downloads",
         (
-            "get", "batch", "custom_batch", "leech", "mirror", "set_caption", "see_caption", "del_caption", "set_thumb", "view_thumb", "see_thumb", "del_thumb", "delete_thumb", ),
+            "leech", "mirror", "set_caption", "see_caption", "del_caption", "set_thumb", "view_thumb", "see_thumb", "del_thumb", "delete_thumb", ),
     ),
     (
         "music",
@@ -475,7 +475,7 @@ def help_section_screen(title: str, user, theme: Theme, *, active: set[str] | No
                 "Operations (owner)": "System controls for the bot owner. Delegated diagnostics are limited to explicitly granted access.",
                 "Clones": "Create and manage your own bot workspace. Creation and startup require an active Premium entitlement.",
                 "Music (voice chat)": "Build your queue and control playback. Availability depends on this group’s plugin and player settings.",
-                "Vault & downloads": "Save, find and retrieve your files. Use private chat for personal file details.",
+                "Downloads": "Download supported public files and manage your upload preferences.",
                 "Media tools": "Prepare videos, filenames and captions. Choose a command for usage in Help.",
                 "Channel links": "Create managed channel links. Existing file links can still be listed and revoked.",
                 "Community & premium": "Community tools, reports and your plan. Administrative actions stay permission-protected.",
@@ -618,7 +618,7 @@ def help_lookup_screen(
             return _section_builder(title)(user, theme, active=active)
     if query and query not in DESCRIPTIONS:
         # Short category names should work without knowing the display title.
-        aliases = {"music": "Music (voice chat)", "vault": "Vault & downloads",
+        aliases = {"music": "Music (voice chat)", "downloads": "Downloads",
                    "media": "Media tools", "links": "Channel links", "groups": "Group management",
                    "federation": "Federations", "greetings": "Welcome & goodbye"}
         title = aliases.get(query)

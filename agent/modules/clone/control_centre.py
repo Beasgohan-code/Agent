@@ -9,6 +9,7 @@ import logging
 import hashlib
 import re
 import time
+import secrets
 
 from pyrogram.errors import MessageNotModified
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -32,6 +33,7 @@ def compact_label(text):
 class CloneControlCentre:
     def __init__(self, ctx, manager):
         self.ctx, self.manager, self.store = ctx, manager, manager._store
+        self.identity_drafts = {}
 
     def ui_button(self, title, **kwargs):
         return self.ctx.theme.button(compact_label(title), **kwargs)
@@ -62,15 +64,18 @@ class CloneControlCentre:
             [self.button(clone, 'Cancel', 'home', 'back')]])
         return body, keyboard
 
-    async def render(self, clone, view, page=0, *, operation=None, command=None, command_scope='all'):
+    async def render(self, clone, view, page=0, *, operation=None, command=None, command_scope='all', feature=None):
         if command_scope not in ('all', 'private', 'group'):
             raise ValueError('Invalid command scope')
         observation = self.manager.observe_worker(clone.bot_id)
         plugins = observation['plugins']
         metadata = await self.manager.configuration.read(clone.bot_id) if self.store._db is not None else None
         rows, keys = [], []
+        from .catalog import FACTORY_TEMPLATES
+        template = FACTORY_TEMPLATES.get(clone.factory_template)
+        template_title = template.title if template else 'Custom / legacy configuration'
         if view == 'home':
-            rows = [('Name', clone.name[:80] or 'Not saved'), ('Username', clone.handle[:80]), ('Telegram ID', str(clone.bot_id)),
+            rows = [('Template', template_title), ('Name', clone.name[:80] or 'Not saved'), ('Username', clone.handle[:80]), ('Telegram ID', str(clone.bot_id)),
                     ('Local lifecycle', self.manager.state(clone.bot_id).label),
                     ('Local worker', 'Observed in this controller' if observation['observed'] else 'Not observed in this controller'),
                     ('Desired intent', 'Stopped' if clone.disabled else 'Start eligible; subject to entitlement and validation'),
@@ -91,9 +96,16 @@ class CloneControlCentre:
             if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', clone.username or ''):
                 keys.append([InlineKeyboardButton(compact_label('Open bot'), url=f'https://t.me/{clone.username}',
                              icon_custom_emoji_id=self.ctx.theme.emoji_id('link'), style=ButtonStyle.PRIMARY)])
+            if template:
+                from ...platform.policy import GROUP_CORE
+                active = [p for p in plugins or () if p['enabled'] and p['slug'] in
+                          (set(clone.selected_plugins) | set(GROUP_CORE))]
+                cards = [self.button(clone, p['name'], 'feature:' + p['slug'], 'gear') for p in active]
+                keys.extend(cards[index:index+2] for index in range(0, len(cards), 2))
+                rows.append(('Setup checklist', '\n'.join(template.setup_checklist)))
             note = 'Local observation is not fleet-wide online status. Registered commands do not prove provider readiness or group activation.'
         elif view == 'configuration':
-            rows = [('Profile', clone.profile), ('Selected features', ', '.join(clone.selected_plugins) or 'Legacy profile selection'),
+            rows = [('Template', template_title), ('Profile', clone.profile), ('Selected features', ', '.join(clone.selected_plugins) or 'Legacy profile selection'),
                     ('Group Management', 'Mandatory · always available'),
                     ('Archive channel', str(clone.storage_channel) if clone.storage_channel else 'Not configured'),
                     ('Log channel', str(clone.log_channel) if clone.log_channel else 'Not configured'),
@@ -107,6 +119,12 @@ class CloneControlCentre:
                           for field, label in (('log_channel', 'Clear log channel'), ('storage_channel', 'Clear archive channel')) if getattr(clone, field) is not None]
                 if resets:
                     keys.append(resets)
+            if metadata and metadata['desired_revision'] > 0:
+                edits = [self.ui_button(label, icon='gear',
+                    callback_data=f'cc:{clone.bot_id}:identity:{"style" if field == "presentation_style" else field}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')
+                    for field, label in (('name', 'Display name'), ('welcome_text', 'Welcome'),
+                                        ('help_text', 'Help introduction'), ('about_text', 'About'), ('presentation_style', 'Emoji theme'))]
+                keys.extend(edits[index:index+2] for index in range(0, len(edits), 2))
             note = 'Channel resets preview before saving a pending revision; existing copies are retained. Apply using dashboard Reconcile when ready. Arbitrary channel entry, credential editing and command toggles are unavailable here.'
         elif view == 'diagnostics':
             registered = sum(len(p['commands']) for p in plugins) if plugins is not None else 'Unavailable'
@@ -127,6 +145,27 @@ class CloneControlCentre:
                     ('Worker logs', 'Unavailable · raw errors hidden'),
                     ('Lifecycle admission history', 'Available via Recent activity; not worker completion')]
             note = 'If configuration is pending or failed, review setup with the existing profile editor and lifecycle controls. Missing local observation is not proof of a remote failure. Raw errors and credentials are deliberately hidden.'
+        elif view == 'feature':
+            from .control_actions import ControlConflict
+            from ...ui.workers import WORKFLOWS
+            plugin = next((p for p in plugins or () if p['slug'] == feature and p['enabled']), None)
+            if plugin is None:
+                raise ControlConflict('This feature is not enabled in the observed local worker. Refresh the dashboard.')
+            rows = [('Template', template_title), ('Feature', plugin['name']),
+                    ('Local registration', 'Enabled · not a readiness or group-activation check'),
+                    ('Declared scope', plugin['scope']),
+                    ('Permissions', ', '.join(plugin['permissions']) or 'None declared'),
+                    ('Required credential names', ', '.join(plugin['credentials']) or 'None declared'),
+                    ('Configuration fields', ', '.join(plugin['fields']) or 'None declared'),
+                    ('Registered commands', ' · '.join('/' + c for c in plugin['commands']) or 'None · existing-link delivery only')]
+            rows.extend((f'Step {index}', text) for index, text in enumerate(WORKFLOWS.get(feature, ()), 1))
+            keys = [[self.button(clone, 'Configuration', 'configuration', 'gear'),
+                     self.button(clone, 'Diagnostics', 'diagnostics', 'stats')]]
+            from ...platform.policy import GROUP_CORE
+            if metadata and feature in clone.selected_plugins and feature not in GROUP_CORE:
+                keys.append([self.ui_button('Remove this feature…', icon='ban', style=ButtonStyle.DANGER,
+                    callback_data=f'cc:{clone.bot_id}:fr:{feature}:{metadata["desired_revision"]}:{clone.lifecycle_generation}')])
+            note = 'Instructions reflect this enabled local module, not verified provider availability. Configuration edits and lifecycle operations remain owner-private and separately confirmed. No command is executed by opening this card.'
         elif view == 'command':
             from .control_actions import ControlConflict
             from ...platform.menu import DESCRIPTIONS
@@ -196,7 +235,7 @@ class CloneControlCentre:
         else:
             raise ValueError('Stale view')
         keys.append(self.navigation(clone))
-        return panel('Clone dashboard · ' + view.title(), icon=self.ctx.theme.emoji('bot'),
+        return panel((template_title + ' · ' + view.title()) if template else ('Clone dashboard · ' + view.title()), icon=self.ctx.theme.emoji('bot'),
                      subtitle=f'ᴏᴡɴᴇʀ ᴡᴏʀᴋꜱᴘᴀᴄᴇ · Bot {clone.bot_id}', table=kv_table(rows) if view not in ('commands', 'plugins') else Table(headers=('Item', 'Details'), rows=tuple(rows)),
                      lines=[operation] if operation else [], note=note, footer='Owner-private · existing in-process workers · no OS sandbox'), InlineKeyboardMarkup(keys)
 
@@ -209,6 +248,7 @@ class CloneControlCentre:
 
     async def render_directory(self, uid, mode, page, search=''):
         """Canonical owner-only read; callers enforce private Telegram origin."""
+        from .catalog import FACTORY_TEMPLATES
         await self.store.aall()
         search = self.search_text(search)
         suffix = ':' + base64.urlsafe_b64encode(search.encode()).decode().rstrip('=') if search else ''
@@ -224,6 +264,7 @@ class CloneControlCentre:
         for clone in matches[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]:
             rows.append((clone.name[:48] or clone.handle[:48],
                 f'Bot {clone.bot_id} · ' + ('Saved stop intent' if clone.disabled else 'Saved start eligibility') +
+                '\nTemplate: ' + ((FACTORY_TEMPLATES.get(clone.factory_template).title) if clone.factory_template in FACTORY_TEMPLATES else 'Custom / legacy') +
                 '\nLocal worker: ' + ('observed' if self.manager.is_running(clone.bot_id) else 'not observed')))
             keys.append([self.button(clone, (clone.name or clone.handle)[:40], 'home', 'bot', literal=True)])
         for pair in ((('all', 'All'), ('eligible', 'Start eligible')), (('stopped', 'Stop intent'), (mode, 'Refresh'))):
@@ -305,6 +346,164 @@ class CloneControlCentre:
             notice = str(exc) if isinstance(exc, (ConfigurationWriteError, RevisionConflict)) else 'Result unconfirmed. Refresh configuration before retrying.'
             await query.answer(notice, show_alert=True)
 
+    async def remove_feature(self, query, uid, match):
+        from .configuration import ConfigurationWriteError
+        from .catalog import ALLOWED_PLUGINS, plan_selection
+        from ...platform.policy import GROUP_CORE
+        try:
+            bot_id, stage, slug, revision, generation = int(match[1]), match[2], match[3], int(match[4]), int(match[5])
+            await self.store.aall()
+            clone = self.store.get(bot_id)
+            if (self.store._db is None or clone is None or clone.owner_id != uid or revision <= 0
+                    or (clone.configuration_revision, clone.lifecycle_generation) != (revision, generation)
+                    or slug not in ALLOWED_PLUGINS or slug in GROUP_CORE or slug not in clone.selected_plugins):
+                raise ConfigurationWriteError('Feature control is unavailable or stale.')
+            plugin = next((p for p in self.manager.observe_worker(bot_id)['plugins'] or ()
+                           if p['slug'] == slug and p['enabled']), None)
+            if plugin is None:
+                raise ConfigurationWriteError('Feature is not enabled in the observed worker.')
+            remaining = plan_selection(tuple(p for p in clone.selected_plugins if p != slug))
+            if stage in ('feature_remove', 'fr'):
+                body = panel('Remove feature from desired configuration?',
+                    table=kv_table([('Feature', plugin['name']), ('Remaining optional modules', ', '.join(remaining) or 'None'),
+                                    ('Expected revision', str(revision))]),
+                    note='No change saved. Save creates a pending revision; use Reconcile separately to apply it. Existing files and links are not deleted. Removing AI or Music clears its unused credential from desired configuration; retained encrypted revision history is not erased.')
+                keys = InlineKeyboardMarkup([[self.ui_button('Confirm removal', icon='ban', style=ButtonStyle.DANGER,
+                    callback_data=f'cc:{bot_id}:fs:{slug}:{revision}:{generation}')],
+                    [self.button(clone, 'Cancel', 'home', 'back')]])
+            else:
+                changes = dict(selected_plugins=remaining, profile='tiny')
+                if slug == 'ai_agent':
+                    changes.update(ai_api_key=None, ai_model=None)
+                if slug == 'music':
+                    changes.update(assistant_session=None)
+                result = await self.manager.configuration.write(bot_id, actor_id=uid, expected_revision=revision,
+                    expected_generation=generation, request_id=hashlib.sha256(f'{uid}:{match[0]}'.encode()).hexdigest(),
+                    changes=changes, owner_only=True)
+                await self.store.aall()
+                current = self.store.get(bot_id)
+                if current is None or current.owner_id != uid:
+                    raise ConfigurationWriteError('Clone changed. Refresh My Bots.')
+                body, keys = await self.render(current, 'home',
+                    operation=f'Saved desired revision {result["desired_revision"]}. Removal is pending until Reconcile; the observed worker may still run the old revision.')
+            await rich.edit(query, body, reply_markup=keys)
+            await query.answer()
+        except Exception:
+            logger.warning('#Errors Clone feature removal unconfirmed')
+            await query.answer('Feature control unavailable or stale. Refresh the dashboard before retrying.', show_alert=True)
+
+    async def receive_identity(self, client, message):
+        """Collect plain copy only. Saving always requires a separate fenced callback."""
+        uid = getattr(getattr(message, 'from_user', None), 'id', None)
+        draft = self.identity_drafts.get(uid)
+        if not draft or getattr(getattr(message, 'chat', None), 'id', None) != uid:
+            return False
+        if draft['expires'] <= time.monotonic():
+            self.identity_drafts.pop(uid, None)
+            await rich.reply(message, 'Identity edit expired; reopen Configuration. Nothing was saved.')
+            return True
+        text = (getattr(message, 'text', None) or '').strip()
+        if text == '/cancel':
+            self.identity_drafts.pop(uid, None)
+            await rich.reply(message, 'Identity edit cancelled. Nothing was saved.')
+            return True
+        if text.startswith('/'):
+            return False
+        limit = 80 if draft['field'] == 'name' else 1000
+        if not text or len(text) > limit or any(ord(c) < 32 and c not in '\n\t' for c in text):
+            await rich.reply(message, f'Send plain text of at most {limit} characters, default, or /cancel.')
+            return True
+        try:
+            await self.store.aall()
+            clone = self.store.get(draft['bot_id'])
+            if (clone is None or clone.owner_id != uid or
+                    (clone.configuration_revision, clone.lifecycle_generation) != (draft['revision'], draft['generation'])):
+                raise ValueError('stale')
+        except Exception:
+            self.identity_drafts.pop(uid, None)
+            await rich.reply(message, 'Clone ownership or configuration changed, or storage is unavailable. Reopen Configuration. Nothing was saved.')
+            return True
+        from .catalog import validate_identity_text
+        try:
+            validate_identity_text(draft['field'], text)
+            if any(secret and secret in text for secret in (clone.token, clone.ai_api_key, clone.assistant_session)):
+                raise ValueError
+        except ValueError:
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            await rich.reply(message, 'Use plain presentation text, never credentials. Nothing was saved.')
+            return True
+        draft['value'] = ('native' if draft['field'] == 'presentation_style' else '') if text.lower() == 'default' else text
+        body = panel('Preview identity change', table=kv_table([
+            ('Field', draft['field'].replace('_', ' ')), ('Proposed text', draft['value'] or 'Template default'),
+            ('Expected revision', str(draft['revision']))]),
+            note='Not saved yet. Save creates a pending revision; use Reconcile separately to apply it. This does not change the Telegram profile.')
+        keys = InlineKeyboardMarkup([[self.ui_button('Save identity', icon='gear',
+            callback_data=f'cc:{clone.bot_id}:identity_save:{draft["nonce"]}')],
+            [self.ui_button('Cancel edit', icon='back', callback_data=f'cc:{clone.bot_id}:identity_cancel:{draft["nonce"]}')]])
+        await rich.reply(message, body, reply_markup=keys)
+        return True
+
+    async def edit_identity(self, query, uid, opening, saving):
+        """Owner-only, expiring copy editor; the existing writer owns persistence."""
+        from .configuration import ConfigurationWriteError
+        try:
+            await self.store.aall()
+            match = opening or saving
+            clone = self.store.get(int(match[1]))
+            if self.store._db is None or clone is None or clone.owner_id != uid:
+                raise ConfigurationWriteError('Identity editing is unavailable to you. Refresh My Bots.')
+            if opening:
+                field, revision, generation = ('presentation_style' if opening[2] == 'style' else opening[2]), int(opening[3]), int(opening[4])
+                if revision <= 0 or (clone.configuration_revision, clone.lifecycle_generation) != (revision, generation):
+                    raise ConfigurationWriteError('This editor is stale. Refresh Configuration.')
+                if getattr(self.ctx, 'clone_setup', None) and self.ctx.clone_setup.active(uid):
+                    raise ConfigurationWriteError('Finish or cancel your active clone setup first.')
+                now = time.monotonic()
+                self.identity_drafts = {user: item for user, item in self.identity_drafts.items() if item['expires'] > now}
+                if len(self.identity_drafts) >= 100 and uid not in self.identity_drafts:
+                    raise ConfigurationWriteError('Identity editing is busy. Try later.')
+                self.identity_drafts[uid] = dict(bot_id=clone.bot_id, field=field, revision=revision,
+                    generation=generation, expires=now+600, nonce=secrets.token_hex(8), value=None)
+                await rich.edit(query, panel('Edit clone identity', lines=[
+                    ('Send native or unicode for the emoji theme.' if field == 'presentation_style' else 'Send plain text for ' + field.replace('_', ' ') + '.'),
+                    'Limit: ' + ('80' if field == 'name' else '1000') + ' characters. HTML is displayed as text.',
+                    'Send default to restore template copy, or /cancel. Expires in ten minutes.'],
+                    note='Your next text becomes a preview only. Credentials are never needed here.'),
+                    reply_markup=InlineKeyboardMarkup([[self.ui_button('Cancel edit', icon='back',
+                        callback_data=f'cc:{clone.bot_id}:identity_cancel:{self.identity_drafts[uid]["nonce"]}')], self.navigation(clone)]))
+            else:
+                draft = self.identity_drafts.get(uid)
+                if (not draft or draft['bot_id'] != clone.bot_id or draft['expires'] <= time.monotonic()
+                        or not secrets.compare_digest(draft['nonce'], saving[3])):
+                    raise ConfigurationWriteError('This identity draft expired or was replaced. Reopen Configuration.')
+                if saving[2] == 'identity_cancel':
+                    self.identity_drafts.pop(uid, None)
+                    body, keys = await self.render(clone, 'configuration', operation='Identity edit cancelled. Nothing saved.')
+                else:
+                    if getattr(self.ctx, 'clone_setup', None) and self.ctx.clone_setup.active(uid):
+                        self.identity_drafts.pop(uid, None)
+                        raise ConfigurationWriteError('Finish or cancel active clone setup first.')
+                    if draft['value'] is None:
+                        raise ConfigurationWriteError('Send text and review the preview before saving.')
+                    result = await self.manager.configuration.write(clone.bot_id, actor_id=uid,
+                        expected_revision=draft['revision'], expected_generation=draft['generation'],
+                        request_id='identity_' + draft['nonce'], changes={draft['field']: draft['value']}, owner_only=True)
+                    self.identity_drafts.pop(uid, None)
+                    await self.store.aall()
+                    current = self.store.get(clone.bot_id)
+                    if current is None or current.owner_id != uid:
+                        raise ConfigurationWriteError('Clone changed. Refresh My Bots before retrying.')
+                    body, keys = await self.render(current, 'configuration',
+                        operation=f'Saved desired revision {result["desired_revision"]}. Application is pending; use Reconcile when ready.')
+                await rich.edit(query, body, reply_markup=keys)
+            await query.answer()
+        except Exception:
+            logger.warning('#Errors Clone identity edit unconfirmed')
+            await query.answer('Identity edit unavailable or stale. Refresh Configuration before retrying. No worker application is implied.', show_alert=True)
+
     async def press(self, client, query, rest):
         user = getattr(query, 'from_user', None)
         uid = getattr(user, 'id', None)
@@ -312,6 +511,18 @@ class CloneControlCentre:
         if type(uid) is not int or uid <= 0 or getattr(getattr(origin, 'chat', None), 'id', None) != uid:
             await query.answer('Open /mybots privately as yourself.', show_alert=True)
             return
+        removal = re.fullmatch(r'([0-9]{6,12}):(feature_remove|feature_save|fr|fs):([a-z_]{1,24}):([0-9]{1,12}):([0-9]{1,12})', rest)
+        if removal:
+            self.identity_drafts.pop(uid, None)
+            await self.remove_feature(query, uid, removal)
+            return
+        identity_open = re.fullmatch(r'([0-9]{6,12}):identity:(name|welcome_text|help_text|about_text|presentation_style|style):([0-9]{1,12}):([0-9]{1,12})', rest)
+        identity_save = re.fullmatch(r'([0-9]{6,12}):(identity_save|identity_cancel):([a-f0-9]{16})', rest)
+        if identity_open or identity_save:
+            await self.edit_identity(query, uid, identity_open, identity_save)
+            return
+        # Leaving the editor must not capture the owner's next unrelated private message.
+        self.identity_drafts.pop(uid, None)
         directory_match = re.fullmatch(r'list:(all|eligible|stopped):([0-9]{1,4})(?::([A-Za-z0-9_-]{1,32}))?', rest)
         if directory_match:
             try:
@@ -329,16 +540,17 @@ class CloneControlCentre:
         if reset_match:
             await self.reset_channel(query, uid, reset_match)
             return
+        feature_match = re.fullmatch(r'([0-9]{6,12}):feature:([a-z_]{1,24})', rest)
         scope_match = re.fullmatch(r'([0-9]{6,12}):cmds:(all|private|group):([0-9]{1,4})', rest)
         command_match = re.fullmatch(r'([0-9]{6,12}):command:([a-z0-9_]{1,32})', rest)
         action_match = re.fullmatch(r'([0-9]{6,12}):(ask|run):(start|stop|restart|reconcile|delete):([0-9]{1,12}):([0-9]{1,12})', rest)
         match = re.fullmatch(r'([0-9]{6,12}):(home|configuration|diagnostics|commands|plugins|activity)(?::([0-9]{1,4}))?', rest)
-        if not scope_match and not command_match and not action_match and (not match or ((match[2] in ('commands', 'plugins', 'activity')) != (match[3] is not None))):
+        if not feature_match and not scope_match and not command_match and not action_match and (not match or ((match[2] in ('commands', 'plugins', 'activity')) != (match[3] is not None))):
             await query.answer('That dashboard control is stale.', show_alert=True)
             return
         try:
             await self.store.aall()  # Canonical reload before ownership check, including after deletion/transfer.
-            clone = self.store.get(int(scope_match[1] if scope_match else command_match[1] if command_match else action_match[1] if action_match else match[1]))
+            clone = self.store.get(int(feature_match[1] if feature_match else scope_match[1] if scope_match else command_match[1] if command_match else action_match[1] if action_match else match[1]))
             if clone is None or clone.owner_id != uid:
                 await query.answer('This clone is unavailable to you. Refresh My Bots.', show_alert=True)
                 return
@@ -365,6 +577,8 @@ class CloneControlCentre:
                         raise ControlConflict('Clone changed during the operation. Refresh My Bots.')
                     else:
                         body, keyboard = await self.render(current, 'home', operation=result)
+            elif feature_match:
+                body, keyboard = await self.render(clone, 'feature', feature=feature_match[2])
             elif scope_match:
                 body, keyboard = await self.render(clone, 'commands', int(scope_match[3]), command_scope=scope_match[2])
             elif command_match:

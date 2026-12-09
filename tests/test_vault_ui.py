@@ -27,14 +27,15 @@ def test_removed_vault_commands_are_not_registered_and_data_is_preserved(tmp_pat
 
 @pytest.mark.parametrize('command', ['/batch 0', '/batch 51', '/batch 1 extra', '/batch ' + '9'*5000,
                                      '/get id extra'])
-def test_invalid_args_refused_before_io(tmp_path, command):
+def test_retired_vault_inputs_have_no_handler_or_watcher(tmp_path, command):
     async def scenario():
         ctx = make_ctx(tmp_path)
         _, commands = filestore.build(ctx)
         request = FakeMessage(command)
         client = SimpleNamespace(get_messages=AsyncMock())
-        await commands[command.split()[0][1:]](client, request)
-        assert 'Usage' in request.replies[-1]
+        assert command.split()[0][1:] not in commands
+        assert filestore.extra_handlers(ctx) == []
+        assert request.replies == []
         client.get_messages.assert_not_awaited()
     asyncio.run(scenario())
 

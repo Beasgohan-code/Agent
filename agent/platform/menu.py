@@ -153,9 +153,7 @@ DESCRIPTIONS: dict[str, str] = {
     "lockdown": "Restrict the group to administrators",
     # filestore
 
-    "get": "Re-send a file from your vault",
-    "batch": "Save a run of files into your vault",
-    "custom_batch": "Owner: archive range or selected-message link (private)",
+    "batch": "Create links for managed channels (Owner, private)",
     "check": "Everything about one vault entry",
 
 

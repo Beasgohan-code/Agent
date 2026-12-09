@@ -1,54 +1,41 @@
+"""Retired archive-creation adapters never admit input or invoke generators."""
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 import pytest
 from agent.modules.filestore.conversation import ArchiveConversation
-from test_archive_links import request, context
+from test_archive_links import request, context, client
 
 
 @pytest.mark.asyncio
-async def test_original_batch_prompt_sequence_and_single_completion():
+@pytest.mark.parametrize('mode', ['genlink', 'batch', 'custom_batch', 'custom_selection'])
+async def test_retired_creation_modes_refuse_without_state_or_generator(mode):
     generate = AsyncMock()
     flow = ArchiveConversation(context(), generate)
-    start = request("/batch")
-    await flow.start(None, start, "batch")
-    first = request("https://t.me/c/123/10")
-    # Configured archive is -100; reject foreign references without advancing.
-    await flow.receive(None, first)
-    assert flow.state["ids"] == []
-    first.forward_from_chat = NS(id=-100)
-    first.forward_from_message_id = 10
-    await flow.receive(None, first)
-    last = request("")
-    last.forward_from_chat = NS(id=-100)
-    last.forward_from_message_id = 12
-    await flow.receive(None, last)
-    assert generate.await_args.args[1].text == "/custom_batch 10 12"
-    await flow.receive(None, last)
-    assert generate.await_count == 1
+    bot = client()
+    start = request('/' + mode)
+    assert await flow.start(bot, start, mode) is False
+    assert 'permanently removed' in str(start.reply.await_args.args[0])
+    assert flow.state is None
+    for uid in (11, 22):
+        item = request('', uid=uid)
+        item.forward_from_chat, item.forward_from_message_id = NS(id=-100), 10
+        assert await flow.receive(bot, item) is False
+        assert flow.state is None
+    generate.assert_not_awaited()
+    bot.copy_message.assert_not_awaited()
+    bot.get_messages.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_custom_batch_done_cancellation_expiry_and_identity():
+async def test_done_cancel_and_expiry_cannot_reactivate_a_retired_collector():
     generate = AsyncMock()
     clock = [0]
     flow = ArchiveConversation(context(), generate, clock=lambda: clock[0])
-    await flow.start(None, request("/custom_batch"), "custom_batch")
-    await flow.receive(None, request("/done"))
-    generate.assert_not_awaited()
-    foreign = request("/cancel", 22)
-    await flow.receive(None, foreign)
-    assert flow.state is not None
-    await flow.receive(None, request("/cancel"))
-    assert flow.state is None
-    await flow.start(None, request("/custom_batch"), "custom_batch")
-    item = request("")
-    item.forward_from_chat = NS(id=-100)
-    item.forward_from_message_id = 10
-    await flow.receive(None, item)
-    await flow.receive(None, request("/done"))
-    assert generate.await_args.args[1].text == "/custom_batch 10 10"
-    await flow.start(None, request("/batch"), "batch")
+    await flow.start(None, request('/custom_batch'), 'custom_batch')
+    for text in ('/done', '/cancel', '/batch', '/custom_batch', 'https://t.me/c/123/10'):
+        for uid in (11, 22):
+            await flow.receive(None, request(text, uid=uid))
+            assert flow.state is None
     clock[0] = 301
-    await flow.receive(None, item)
-    assert flow.state is None
-    assert generate.await_count == 1
+    await flow.receive(None, request('/done'))
+    generate.assert_not_awaited()

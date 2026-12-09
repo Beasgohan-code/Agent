@@ -22,7 +22,8 @@ from ...ui.tables import kv_table, panel
 from ...utils.rich import reply, edit
 from .store import Clone, parse_token
 from .manager import CloneError
-from .catalog import TEMPLATES, TEMPLATE_PLUGINS, plan_selection, selection_label
+from .catalog import (TEMPLATES, TEMPLATE_PLUGINS, plan_selection, selection_label,
+                      FACTORY_TEMPLATES, describe_template, validate_identity_text)
 from ...platform.credentials import validate_ai_key, validate_ai_model, CredentialError
 from ...platform.selection import SelectionError
 from .assistant import validate_session
@@ -60,6 +61,12 @@ class Setup:
     log_channel: int | None = None
     storage_channel: int | None = None
     template: str = 'files'
+    factory_template: str = ''
+    presentation_style: str = 'native'
+    name: str = ''
+    welcome_text: str = ''
+    help_text: str = ''
+    about_text: str = ''
     selected_plugins: tuple[str, ...] | None = None
     ai_api_key: str = field(default='', repr=False)
     ai_model: str = ''
@@ -113,6 +120,22 @@ class CloneSetup:
         rows = [[Button(label, callback_data=f'csetup:{state.nonce}:{action}')] for label, action in options]
         rows.append([Button('Cancel setup', callback_data=f'csetup:{state.nonce}:cancel')])
         return Keyboard(rows)
+
+    def previous_input_step(self, state):
+        plugins = self.plugins(state)
+        return {
+            'music_consent': 'plugin', 'music_session': 'music_consent',
+            'ai_key': 'music_session' if 'music' in plugins else 'plugin',
+            'ai_model': 'ai_key',
+            'log': 'ai_model' if 'ai_agent' in plugins else 'music_session' if 'music' in plugins else 'plugin',
+            'storage': 'log',
+        }.get(state.step)
+
+    def input_keyboard(self, state):
+        options = [('Back', 'input_back:' + state.step)] if self.previous_input_step(state) else []
+        if state.step == 'music_consent':
+            options.insert(0, ('I control this dedicated account — continue', 'music_consent'))
+        return self.keyboard(state, options)
 
     def token_options(self):
         # Read Telegram's cached capability; never add a startup/network lookup.
@@ -184,12 +207,72 @@ class CloneSetup:
                    if action not in ('moderation', 'file_suite', 'full_suite')]
         return self.keyboard(state, options + [('Continue with selected plugins', 'apply')])
 
+    def factory_keyboard(self, state):
+        buttons = [self.ctx.theme.button(item.title, icon='bot',
+                    callback_data=f'csetup:{state.nonce}:preset:{slug}')
+                   for slug, item in FACTORY_TEMPLATES.items()]
+        rows = [buttons[index:index+2] for index in range(0, len(buttons), 2)]
+        rows.append([self.ctx.theme.button('Cancel setup', icon='back', callback_data=f'csetup:{state.nonce}:cancel')])
+        return Keyboard(rows)
+
+    def identity_options(self):
+        return [('Display name', 'identity:name'), ('Welcome text', 'identity:welcome_text'),
+                ('Help introduction', 'identity:help_text'), ('About text', 'identity:about_text'),
+                ('Emoji theme', 'identity:presentation_style')]
+
+    def preview_keyboard(self, state):
+        return self.keyboard(state, [('Continue', 'apply'), ('Extra features', 'extras'),
+            *self.identity_options(), ('Choose another template', 'back_templates')])
+
+    def template_review(self, state):
+        info = describe_template(state.factory_template)
+        item = info['template']
+        manifests = self.selected_manifests(state)
+        permissions = ', '.join(sorted({p for m in manifests for p in m.permissions})) or 'None declared'
+        credentials = ', '.join(sorted({p for m in manifests for p in m.required_credentials})) or 'None declared'
+        return panel(item.title, icon=self.ctx.theme.emoji('bot'),
+            lines=[html.escape(item.description), '<b>Setup checklist</b>',
+                   *[html.escape(step) for step in info['checklist']]],
+            table=kv_table([('Selected modules', selection_label(self.plugins(state))),
+                            ('Permission requirements', permissions),
+                            ('Credential names required', credentials)]),
+            note='This is a configuration preview, not a readiness check. Group Management remains mandatory; optional group tools require approval and activation.')
+
+    def selected_manifests(self, state):
+        from ...modules import MODULES
+        from ...platform.policy import GROUP_CORE
+        selection = set(self.plugins(state)) | set(GROUP_CORE)
+        return [m.MANIFEST for m in MODULES if m.MANIFEST.slug in selection]
+
+    def permissions_review(self, state):
+        manifests = self.selected_manifests(state)
+        return panel('Review permissions', icon=self.ctx.theme.emoji('shield'),
+            table=kv_table([('Selected features', selection_label(self.plugins(state))),
+                ('Declared permissions', ', '.join(sorted({p for m in manifests for p in m.permissions})) or 'None declared'),
+                ('Credential names required', ', '.join(sorted({p for m in manifests for p in m.required_credentials})) or 'None declared')]),
+            lines=['Grant only the administrator rights needed for the features you use.',
+                   'Optional group plugins still need owner approval and administrator activation.',
+                   'Channel access is rechecked on creation. Registration is not a live provider or voice readiness test.'],
+            footer='Continue to final review · no clone has been created')
+
+    def permissions_keyboard(self, state):
+        return self.keyboard(state, [('Continue to review', 'permissions_continue'), ('Back to features', 'permissions_back')])
+
+    def review_keyboard(self, state):
+        options = [('Edit plugins', 'edit_plugins'), ('Create clone', 'create')]
+        if state.factory_template:
+            options.append(('Back to permissions', 'review_back'))
+        return self.keyboard(state, options)
+
     def review(self, state):
         return panel('Clone review', icon=self.ctx.theme.emoji('diamond'),
             subtitle=f"{self.ctx.theme.emoji('shield')} Verify before creating · isolated bot setup",
             table=kv_table([
                 ('Bot', '@' + state.username if state.username else str(state.bot_id)),
                 ('Owner', str(state.user_id)), ('Plugins', selection_label(self.plugins(state))),
+                ('Template', FACTORY_TEMPLATES[state.factory_template].title if state.factory_template else 'Custom selection'),
+                ('Display name', state.name or 'Template default'),
+                ('Emoji theme', state.presentation_style),
                 ('Log channel', str(state.log_channel) if state.log_channel else 'not configured'),
                 ('Archive channel', str(state.storage_channel) if state.storage_channel else 'not configured'),
                 ('Credentials', 'held privately for setup; never displayed'),
@@ -212,15 +295,31 @@ class CloneSetup:
             'log': 'Send a log channel ID or skip. You and the clone must administer the channel.',
             'storage': 'Send the FileStore archive channel ID. You and the clone must administer it.',
         }
+        if state.step == 'permissions':
+            await reply(message, self.permissions_review(state), reply_markup=self.permissions_keyboard(state))
+            return
+        if state.step == 'template':
+            await reply(message, panel('Choose your bot template', lines=['Choose a starting point. No credentials have been saved.']),
+                        reply_markup=self.factory_keyboard(state))
+            return
         options = []
         if state.step == 'token':
-            options = self.token_options()
+            options = ([('Back', 'token_back')] if state.factory_template else []) + self.token_options()
         elif state.step == 'plugin':
             options = [(value[1], key) for key, value in TEMPLATES.items()]
         elif state.step == 'music_consent':
             options = [('I consent · continue', 'music_consent')]
         elif state.step == 'confirm':
             options = [('Edit plugins', 'edit_plugins'), ('Create clone', 'create')]
+        if state.step == 'plugin' and state.factory_template:
+            await reply(message, self.template_review(state), reply_markup=self.preview_keyboard(state))
+            return
+        if state.step.startswith('identity_'):
+            await reply(message, 'Send plain text for ' + state.step.removeprefix('identity_').replace('_', ' ') + '. Limit 80 for name, 1000 for other text; default restores template copy.',
+                        reply_markup=self.keyboard(state, [('Back', 'identity_back')]))
+            return
+        if self.previous_input_step(state):
+            options = [('Back', 'input_back:' + state.step)] + options
         body = self.review(state) if state.step == 'confirm' else panel(
             'Resume clone setup', icon=self.ctx.theme.emoji('bot'),
             table=kv_table([('Current step', state.step.replace('_', ' ')),
@@ -228,7 +327,7 @@ class CloneSetup:
             lines=[prompts.get(state.step, 'Use the current setup controls.')],
             note='Your draft was preserved; expiry was not extended. Credential messages are deleted best-effort, not guaranteed.',
             footer='/cancel discards this draft · /clone resumes it')
-        await reply(message, body, reply_markup=self.keyboard(state, options))
+        await reply(message, body, reply_markup=self.factory_keyboard(state) if state.step == 'plugin' and not state.factory_template else (self.review_keyboard(state) if state.step == 'confirm' else self.keyboard(state, options)))
 
     async def begin(self, message, *, managed_import=False):
         user_id = getattr(getattr(message, 'from_user', None), 'id', None)
@@ -239,7 +338,7 @@ class CloneSetup:
             await reply(message, 'Open this bot privately and send /clone. Never send tokens in groups.')
             return
         if not await self.entitled(user_id):
-            await reply(message, 'Clone setup requires bot premium, including for sudo and Owner users.')
+            await reply(message, 'Clone setup requires bot premium, including for Owner and sudo users.')
             return
         existing = self.active(user_id)
         if existing is not None:
@@ -266,8 +365,14 @@ class CloneSetup:
             await reply(message, 'Setup is busy. Please try again later.')
             return
         self.cancel(user_id)
-        state = Setup(user_id)
+        state = Setup(user_id, step='token' if managed_import else 'template')
         self.sessions[user_id] = state
+        if not managed_import:
+            await reply(message, panel('Choose your bot template', icon=self.ctx.theme.emoji('bot'),
+                lines=['Choose a starting point before sharing credentials. Every template uses registered clone-compatible modules.',
+                       'Your private draft expires in 10 minutes. Cancel discards it.']),
+                reply_markup=self.factory_keyboard(state))
+            return
         await reply(message, panel('Clone studio', icon=self.ctx.theme.emoji('bot'),
             lines=[f"{self.ctx.theme.emoji('diamond')} Premium setup · {self.ctx.theme.emoji('shield')} Private credentials",
                    ('Managed credential import requested. I will verify the bot before asking for configuration.'
@@ -342,11 +447,14 @@ class CloneSetup:
         state.token, state.bot_id = token, bot_id
         state.username = str(me.get('username') or '')
         state.step = 'plugin'
+        if state.factory_template:
+            await reply(message, self.template_review(state), reply_markup=self.preview_keyboard(state))
+            return True
         await reply(message, panel('Choose clone features', icon=self.ctx.theme.emoji('sparkles'),
             lines=[f"Verified bot: <b>@{html.escape(state.username)}</b>",
                    'Mandatory group moderation stays available with every template.'],
             footer='Music requires a dedicated assistant session. AI requires your own provider key and model.'),
-            reply_markup=self.keyboard(state, [(name, action) for action, (_, name, _) in TEMPLATES.items()]))
+            reply_markup=self.factory_keyboard(state))
         return True
 
     async def import_managed(self, client, message, bot_id, *, offer_version=None):
@@ -373,6 +481,8 @@ class CloneSetup:
             return
         lock = self._locks.setdefault(user_id, asyncio.Lock())
         async with lock:
+            if self.active(user_id) is state and state.step == 'template':
+                state.step = 'token'  # explicit managed-import consent may precede template choice
             if self.active(user_id) is not state or state.step != 'token':
                 await reply(message, 'A setup is already in progress. Finish it or /cancel before importing another bot.')
                 return
@@ -435,12 +545,40 @@ class CloneSetup:
                 await reply(message, 'Clone access is no longer available. Setup cancelled.')
                 return
             try:
-                if state.step == 'token':
+                if state.step == 'template':
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                    if not parse_token(text)[0]:
+                        await reply(message, 'Choose a template using the current buttons before sending credentials.')
+                        return
+                    state.step = 'token'
+                    await self._accept_token(message, state, text)
+                elif state.step == 'token':
                     try:
                         await message.delete()
                     except Exception:
                         pass  # best effort: Telegram/cloud history is not a secret vault
                     await self._accept_token(message, state, text)
+                elif state.step.startswith('identity_'):
+                    field = state.step.removeprefix('identity_')
+                    limit = 80 if field == 'name' else 1000
+                    if (not text or len(text) > limit or any(ord(c) < 32 and c not in '\n\t' for c in text)):
+                        raise SetupError('Send nonempty plain text within the stated limit, or default.')
+                    try:
+                        validate_identity_text(field, text)
+                        if any(secret and secret in text for secret in (state.token, state.ai_api_key, state.assistant_session)):
+                            raise ValueError
+                    except ValueError:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        raise SetupError('Use plain presentation text, never credentials. Nothing was saved.') from None
+                    setattr(state, field, ('native' if field == 'presentation_style' else '') if text.lower() == 'default' else text)
+                    state.step = 'plugin'
+                    await reply(message, self.template_review(state), reply_markup=self.preview_keyboard(state))
                 elif state.step == 'music_session':
                     try:
                         await message.delete()
@@ -449,16 +587,16 @@ class CloneSetup:
                     if not self._at_step(state, step) or not await self._eligible_step(state, step):
                         return
                     try:
-                        validate_session(text)
+                        normalized = validate_session(text)
                     except Exception:
                         raise SetupError('That session is unsupported. Use a production Telethon IPv4 StringSession on port 443; never send a phone number, password or OTP.') from None
-                    state.assistant_session = text
+                    state.assistant_session = normalized
                     if 'ai_agent' in self.plugins(state):
                         state.step = 'ai_key'
-                        await reply(message, 'Session structure accepted, not yet authorized. Account identity and exclusivity are checked at startup. Next send this clone’s own OpenAI API key; it will be encrypted. Messages are deleted best-effort, not guaranteed. No paid validation request is made.')
+                        await reply(message, 'Session structure accepted, not yet authorized. Account identity and exclusivity are checked at startup. Next send this clone’s own OpenAI API key; it will be encrypted. Messages are deleted best-effort, not guaranteed. No paid validation request is made.', reply_markup=self.input_keyboard(state))
                     else:
                         state.step = 'log'
-                        await reply(message, 'Session structure accepted, not yet authorized. Account identity and exclusivity are checked at startup. Send a log channel id, or skip.')
+                        await reply(message, 'Session structure accepted, not yet authorized. Account identity and exclusivity are checked at startup. Send a log channel id, or skip.', reply_markup=self.input_keyboard(state))
                 elif state.step == 'ai_key':
                     try:
                         await message.delete()
@@ -472,7 +610,7 @@ class CloneSetup:
                         raise SetupError('Send an OpenAI API key beginning with sk-. It is not validated with a paid request.')
                     state.ai_api_key = text
                     state.step = 'ai_model'
-                    await reply(message, 'Send the OpenAI model id to use. Compatibility and billing depend on your provider account. No test request is made during setup.')
+                    await reply(message, 'Send the OpenAI model id to use. Compatibility and billing depend on your provider account. No test request is made during setup.', reply_markup=self.input_keyboard(state))
                 elif state.step == 'ai_model':
                     try:
                         validate_ai_model(text)
@@ -480,7 +618,7 @@ class CloneSetup:
                         raise SetupError('Send a model id of at most 128 letters, numbers or model-id punctuation, without spaces.')
                     state.ai_model = text
                     state.step = 'log'
-                    await reply(message, 'Send a log channel id, or skip. Your AI key will not appear in logs or setup panels.')
+                    await reply(message, 'Send a log channel id, or skip. Your AI key will not appear in logs or setup panels.', reply_markup=self.input_keyboard(state))
                 elif state.step in ('log', 'storage'):
                     if state.step == 'log' and text.lower() == 'skip':
                         state.log_channel = None
@@ -512,15 +650,18 @@ class CloneSetup:
                             state.storage_channel = channel
                     if state.step == 'log' and ('filestore' in self.plugins(state)):
                         state.step = 'storage'
-                        await reply(message, 'Send the FileStore archive channel id. Add the clone bot as an administrator with permission to post. You must administer it too.')
+                        await reply(message, 'Send the FileStore archive channel id. Add the clone bot as an administrator with permission to post. You must administer it too.', reply_markup=self.input_keyboard(state))
                     else:
-                        state.step = 'confirm'
-                        await reply(message, self.review(state),
-                            reply_markup=self.keyboard(state, [('Edit plugins', 'edit_plugins'), ('Create clone', 'create')]))
+                        if state.factory_template:
+                            state.step = 'permissions'
+                            await reply(message, self.permissions_review(state), reply_markup=self.permissions_keyboard(state))
+                        else:
+                            state.step = 'confirm'
+                            await reply(message, self.review(state), reply_markup=self.review_keyboard(state))
                 else:
                     await reply(message, 'Use the buttons on the latest setup panel, or /cancel.')
             except (SetupError, SelectionError, CloneError) as exc:
-                await reply(message, str(exc))
+                await reply(message, str(exc), reply_markup=self.input_keyboard(state))
 
     async def press(self, client, query, rest):
         user_id = getattr(getattr(query, 'from_user', None), 'id', None)
@@ -549,11 +690,109 @@ class CloneSetup:
             self.cancel(user_id)
             await query.answer('Setup cancelled.')
             return
+        if action.startswith('input_back:'):
+            source = action.partition(':')[2]
+            target = self.previous_input_step(state)
+            if source != state.step or target is None:
+                await query.answer('Use the current setup step.', show_alert=True)
+                return
+            # Re-entered inputs must be validated again. Never echo saved credentials.
+            state.log_channel = state.storage_channel = None
+            if target in ('plugin', 'music_consent', 'music_session'):
+                state.assistant_session = state.ai_api_key = state.ai_model = ''
+            elif target == 'ai_key':
+                state.ai_api_key = state.ai_model = ''
+            elif target == 'ai_model':
+                state.ai_model = ''
+            state.step = target
+            await self.resume(query.message, state)
+            await query.answer('Back. Re-enter any cleared input; credentials are never displayed.')
+            return
+        if action == 'permissions_continue' and state.step == 'permissions':
+            state.step = 'confirm'
+            await edit(query, self.review(state), reply_markup=self.review_keyboard(state))
+            await query.answer()
+            return
+        if action == 'review_back' and state.step == 'confirm' and state.factory_template:
+            state.step = 'permissions'
+            await edit(query, self.permissions_review(state), reply_markup=self.permissions_keyboard(state))
+            await query.answer()
+            return
+        if action == 'permissions_back' and state.step == 'permissions':
+            state.step = 'plugin'
+            await edit(query, self.template_review(state), reply_markup=self.preview_keyboard(state))
+            await query.answer()
+            return
+        if action == 'token_back' and state.step == 'token' and state.factory_template:
+            state.factory_template = ''
+            state.selected_plugins = None
+            state.step = 'template'
+            await edit(query, panel('Choose your bot template', lines=['No credentials have been saved.']),
+                       reply_markup=self.factory_keyboard(state))
+            await query.answer()
+            return
+        if action.startswith('preset:') and state.step == 'template':
+            key = action.partition(':')[2]
+            if key not in FACTORY_TEMPLATES:
+                await query.answer('This template is unavailable.', show_alert=True)
+                return
+            self.select_plugins(state, FACTORY_TEMPLATES[key].plugins)
+            state.factory_template = key
+            state.step = 'token'
+            await edit(query, panel('Connect your own bot', lines=[
+                'Selected: ' + FACTORY_TEMPLATES[key].title,
+                'Send the token from BotFather in this private chat. It will be verified, never displayed.',
+                'Credential message deletion is best effort. Setup expires after ten minutes.']),
+                reply_markup=self.keyboard(state, [('Back', 'token_back'), *self.token_options()]))
+            await query.answer()
+            return
+        if action == 'back_templates' and state.step == 'plugin':
+            state.factory_template = ''
+            await edit(query, panel('Choose your bot template', lines=['Choose a starting point. Every template uses existing registered modules.']),
+                       reply_markup=self.factory_keyboard(state))
+            await query.answer()
+            return
+        if action.startswith('preset:') and state.step == 'plugin':
+            key = action.partition(':')[2]
+            item = FACTORY_TEMPLATES.get(key)
+            if item is None:
+                await query.answer('This template is unavailable. Reopen the current setup.', show_alert=True)
+                return
+            self.select_plugins(state, item.plugins)
+            state.factory_template = key
+            await edit(query, self.template_review(state), reply_markup=self.keyboard(state,
+                [('Continue', 'apply'), ('Extra features', 'extras'), *self.identity_options(),
+                 ('Choose another template', 'back_templates')]))
+            await query.answer()
+            return
+        if action == 'extras' and state.step == 'plugin':
+            await edit(query, panel('Extra features', lines=['Only registered clone-compatible modules can be selected. Group Management is always included.']),
+                       reply_markup=self.selection_keyboard(state))
+            await query.answer()
+            return
+        if action.startswith('identity:') and state.step == 'plugin' and state.factory_template:
+            field = action.partition(':')[2]
+            if field not in ('name', 'welcome_text', 'help_text', 'about_text', 'presentation_style'):
+                await query.answer('Unknown identity field.', show_alert=True)
+                return
+            state.step = 'identity_' + field
+            await edit(query, panel('Personalize your bot', lines=[
+                ('Send native or unicode for the emoji theme.' if field == 'presentation_style' else 'Send plain text for ' + field.replace('_', ' ') + '.'),
+                'Limit: ' + ('80' if field == 'name' else '1000') + ' characters. HTML is displayed as text.',
+                'Send default to restore the template default. No Telegram profile is changed.']),
+                reply_markup=self.keyboard(state, [('Back', 'identity_back')]))
+            await query.answer()
+            return
+        if action == 'identity_back' and state.step.startswith('identity_'):
+            state.step = 'plugin'
+            await edit(query, self.template_review(state), reply_markup=self.preview_keyboard(state))
+            await query.answer()
+            return
         if action == 'music_consent' and state.step == 'music_consent':
             state.step = 'music_session'
             await edit(query, panel('Private assistant session', icon=self.ctx.theme.emoji('gear'),
                 lines=['Send a pre-generated Telethon StringSession for a dedicated account you control.',
-                       'Never send a phone number, password, recovery code or OTP. Use /cancel to stop.']))
+                       'Never send a phone number, password, recovery code or OTP. Use /cancel to stop.']), reply_markup=self.input_keyboard(state))
             await query.answer()
             return
         if action == 'edit_plugins' and state.step == 'confirm':
@@ -596,7 +835,7 @@ class CloneSetup:
                            'The session is encrypted at rest, but the running service must decrypt it.',
                            'Telegram messages are deleted best-effort; chat history is not a credential vault.',
                            'You can cancel now. Revoke the session in Telegram Devices to invalidate access.']),
-                    reply_markup=self.keyboard(state, [('I control this dedicated account — continue', 'music_consent')]))
+                    reply_markup=self.input_keyboard(state))
                 await query.answer()
                 return
             if 'ai_agent' in self.plugins(state):
@@ -604,12 +843,12 @@ class CloneSetup:
                 await edit(query, panel('Private AI credentials', icon=self.ctx.theme.emoji('gear'),
                     lines=['Send your own OpenAI API key here. It will be encrypted with TOKEN_KEY.',
                            'Only explicit questions go to the provider; no group history or autonomous actions.',
-                           'Messages are deleted best-effort. Telegram history is not a secret vault; cancel if you prefer not to send credentials here.']))
+                           'Messages are deleted best-effort. Telegram history is not a secret vault; cancel if you prefer not to send credentials here.']), reply_markup=self.input_keyboard(state))
                 await query.answer()
                 return
             state.step = 'log'
             await edit(query, panel('Clone log channel', icon=self.ctx.theme.emoji('gear'),
-                lines=['Send a log channel id, or send <code>skip</code>. Both you and the clone must administer the channel.']))
+                lines=['Send a log channel id, or send <code>skip</code>. Both you and the clone must administer the channel.']), reply_markup=self.input_keyboard(state))
             await query.answer()
             return
         if action != 'create' or state.step != 'confirm':
@@ -650,7 +889,8 @@ class CloneSetup:
                     raise SetupError('That bot was added while setup was running. No duplicate was created.')
                 # Validation occurs before persistence; Premium was just rechecked.
                 candidate = Clone(bot_id=state.bot_id, owner_id=user_id, token=state.token,
-                    selected_plugins=self.plugins(state), ai_api_key=state.ai_api_key or None,
+                    selected_plugins=self.plugins(state), factory_template=state.factory_template,
+                    name=state.name, welcome_text=state.welcome_text, help_text=state.help_text, about_text=state.about_text, presentation_style=state.presentation_style, ai_api_key=state.ai_api_key or None,
                     ai_model=state.ai_model or None, assistant_session=state.assistant_session or None)
                 self.manager.settings_for(candidate, premium=True)
                 if not await self._eligible_step(state, 'confirm') or state != snapshot:
@@ -660,7 +900,8 @@ class CloneSetup:
                     raise SetupError('Clone capacity changed during validation. No clone was created.')
                 state.step = 'starting'
                 record = Clone(bot_id=state.bot_id, owner_id=user_id, token=state.token,
-                    username=state.username, assistant_session=state.assistant_session or None, ai_api_key=state.ai_api_key or None, ai_model=state.ai_model or None, profile='tiny', selected_plugins=self.plugins(state), managed_owner=True,
+                    username=state.username, assistant_session=state.assistant_session or None, ai_api_key=state.ai_api_key or None, ai_model=state.ai_model or None, profile='tiny', selected_plugins=self.plugins(state), factory_template=state.factory_template, managed_owner=True,
+                    name=state.name, welcome_text=state.welcome_text, help_text=state.help_text, about_text=state.about_text, presentation_style=state.presentation_style,
                     log_channel=state.log_channel, storage_channel=state.storage_channel)
                 await self.store.aadd(record, owner_limit=limit, total_limit=self.ctx.settings.clone_limit)
                 try:

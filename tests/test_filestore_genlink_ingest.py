@@ -14,19 +14,19 @@ def flow():
 
 
 @pytest.mark.asyncio
-async def test_genlink_new_text_is_copied_once_then_linked_to_acknowledged_id():
+async def test_retired_genlink_never_copies_new_text_or_calls_generator():
     ctx, conversation, generate = flow()
     bot = client()
     await conversation.start(bot, request('/genlink'), 'genlink')
     incoming = request('My new post', mid=123)
     await conversation.receive(bot, incoming)
-    bot.copy_message.assert_awaited_once_with(-100, 11, 123)
-    assert bot.get_chat_member.await_count == 2
-    assert generate.await_args.args[1].text == '/custom_batch 50 50'
+    bot.copy_message.assert_not_awaited()
+    bot.get_chat_member.assert_not_awaited()
+    generate.assert_not_awaited()
     assert conversation.state is None
     await conversation.receive(bot, incoming)
-    assert bot.copy_message.await_count == 1
-    assert generate.await_count == 1
+    assert bot.copy_message.await_count == 0
+    assert generate.await_count == 0
 
 
 @pytest.mark.asyncio
@@ -46,11 +46,9 @@ async def test_genlink_ingest_refuses_before_copy_or_reports_unconfirmed(reason)
         bot.copy_message.side_effect = (ValueError if reason == 'copy_value_failure' else RuntimeError)('PRIVATE_TOKEN')
     await conversation.receive(bot, incoming)
     generate.assert_not_awaited()
-    if reason not in ('copy_failure', 'copy_value_failure'):
-        bot.copy_message.assert_not_awaited()
-    else:
-        assert 'unconfirmed' in str(incoming.reply.await_args.args[0]).lower()
-        assert 'PRIVATE_TOKEN' not in str(incoming.reply.await_args.args[0])
+    bot.copy_message.assert_not_awaited()
+    assert conversation.state is None
+    assert 'PRIVATE_TOKEN' not in str(incoming.reply.await_args)
 
 
 @pytest.mark.asyncio
@@ -68,7 +66,7 @@ async def test_configuration_change_during_copy_cannot_issue_link():
 
 
 @pytest.mark.asyncio
-async def test_new_message_copy_creates_persisted_single_archive_link():
+async def test_retired_new_message_ingest_creates_no_persisted_archive_link():
     import os
     import uuid
     from agent.platform.db import Database
@@ -85,13 +83,14 @@ async def test_new_message_copy_creates_persisted_single_archive_link():
         _, handlers = filestore.build(ctx)
         bot = client()
         bot.get_messages.return_value = [NS(id=50)]
-        await handlers['genlink'](bot, request('/genlink'))
-        sent = request('New post to share', mid=123)
-        await ctx._filestore_conversation.receive(bot, sent)
-        bot.copy_message.assert_awaited_once_with(-100, 11, 123)
-        assert 'archive_' in str(sent.reply.await_args.args[0])
+        assert handlers == {}
+        assert filestore.extra_handlers(ctx) == []
+        conversation = ArchiveConversation(ctx, AsyncMock())
+        await conversation.start(bot, request('/genlink'), 'genlink')
+        await conversation.receive(bot, request('New post to share', mid=123))
+        bot.copy_message.assert_not_awaited()
+        assert conversation.state is None
         async with db._pool.acquire() as conn:
-            row = await conn.fetchrow('SELECT first_id,last_id FROM agent_archive_links WHERE tenant=$1', scope)
-        assert tuple(row.values()) == (50, 50)
+            assert await conn.fetchval('SELECT count(*) FROM agent_archive_links WHERE tenant=$1', scope) == 0
     finally:
         await db.close()

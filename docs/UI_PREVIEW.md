@@ -25,7 +25,7 @@ Moderation  Not registered
 Post maker  Not registered
 Music  Not registered
 Linkshare  Not registered
-FileStore  2 registered
+FileStore  Not registered
 Leech  Not registered
 AI Agent  2 registered
 
@@ -53,17 +53,16 @@ All commands accept / ! . # $ % & ? — for example, !help, .play, ?settings. Pe
 Module  Commands
 ✨ AI Agent  2
 ⚡ Essentials  4
-📦 Vault & downloads  2
 🤖 Operations (owner)  1
 
 ─────
 
-Page 1 of 1 · 4 modules · Tap a module below or use /help command.
+Page 1 of 1 · 3 modules · Tap a module below or use /help command.
 ```
 
 Buttons (row order):
 - ✨ AI Agent · ⚡ Essentials
-- 📦 Vault & downloads · 🤖 Operations (owner)
+- 🤖 Operations (owner)
 - ⬅️ Back to menu
 
 ## /help essentials
@@ -378,30 +377,18 @@ Buttons (row order):
 ## FileStore clone · /help genlink (archive-only fixture)
 
 ```text
-🔒 /genlink
+🔍 Find a command
 
-Command details
-Detail  Information
-/genlink  Create a single-message archive delivery link (Owner, private chat).
-How to use  /genlink
-Before sending  Send the command without arguments in private chat as this bot’s Owner, then send or forward one message. Follow any access/configuration checks shown.
-Registered here  Yes · registration does not prove activation or permission
-Tool  FileStore
-Chat scope  all
-Permissions  messages.read, messages.send, storage.read, storage.write
-Dependencies  None declared
-Required credential names  None declared
-Required capabilities  None declared
-
-Declared requirements are not a readiness check or access grant. Group tools may require Owner approval, admin activation and Telegram rights. Read the usage above and add required arguments before sending.
+Results for genlink
+No matching commands in this bot’s selected, registered tools. Try another /help query.
+Command name matches first, then description matches. Send /help followed by a command name for details; search does not execute actions.
 
 ─────
 
-Send the command for its current usage. Never include passwords or secret tokens.
+Page 1 / 1 · 0 matches · selected, registered commands only
 ```
 
 Buttons (row order):
-- ⬅️ Back to commands · ⚡ Get started
 - 🤖 Home · 🔍 All tools
 
 ## Runtime behavior

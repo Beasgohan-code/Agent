@@ -42,7 +42,12 @@ def test_real_clone_build_registers_selected_plugin_and_mandatory_core(tmp_path,
     worker.build()  # Actual AgentBot, registry, commands, watchers and plugin gates.
     manifests = {manifest.slug: manifest for manifest in worker.registry.manifests()}
     assert slug in manifests
-    assert manifests[slug].commands
+    if slug == 'filestore':
+        assert manifests[slug].commands == ()
+        assert worker.deeplinks._routes.get('archive') is not None
+        assert not {'get', 'custom_batch'} & {command for manifest in manifests.values() for command in manifest.commands}
+    else:
+        assert manifests[slug].commands
     assert worker.registry.is_enabled(slug)
     assert set(GROUP_CORE) <= set(manifests)
     assert "clone" not in manifests
@@ -234,7 +239,12 @@ def test_real_full_suite_worker_registers_all_features_without_parent_secrets(tm
     worker.build()
     manifests = {manifest.slug: manifest for manifest in worker.registry.manifests()}
     for slug in FULL_SUITE:
-        assert slug in manifests and manifests[slug].commands
+        assert slug in manifests
+        if slug == 'filestore':
+            assert manifests[slug].commands == ()
+            assert worker.deeplinks._routes.get('archive') is not None
+        else:
+            assert manifests[slug].commands
         assert worker.registry.is_enabled(slug)
     assert set(GROUP_CORE) <= set(manifests)
     assert 'clone' not in manifests

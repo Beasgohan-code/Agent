@@ -26,7 +26,7 @@ PROFILES = {
 
 # Short task descriptions for landing screens; command syntax belongs in Help.
 TASKS = {
-    'filestore': 'Receive shared files and manage archive delivery.',
+    'filestore': 'Open previously issued archive links; creation is retired.',
     'encoder': 'Compress, inspect or convert your video.',
     'moderation': 'Manage group safety, rules and member tools.',
     'postmaker': 'Prepare posts and review publishing options.',
@@ -40,7 +40,7 @@ TASKS = {
 
 # Prefer useful first actions over manifest ordering (which may start with aliases).
 QUICK_START = {
-    'filestore': ('genlink', 'batch', 'custom_batch'),
+    'filestore': (),
     'encoder': ('encode', 'compress', 'mediainfo'),
     'moderation': ('settings', 'setwelcome', 'warn'),
     'postmaker': ('post',),
@@ -53,7 +53,7 @@ QUICK_START = {
 }
 # Read-only onboarding: copying a command never executes a privileged action.
 WORKFLOWS = {
-    'filestore': ('Open a file link issued by this bot in private chat.', 'Complete any verification shown before delivery.', 'Use the available file commands below for usage and access checks.'),
+    'filestore': ('Open an existing archive link issued by this bot in private chat.', 'Delivery checks the retained link, channel rights and expiry before copying.', 'New archive creation, direct uploads and get/batch/custom_batch creation commands are permanently retired.'),
     'encoder': ('Send a supported video or document.', 'Reply to that media with an encoding command; open /help encode for options.', 'Watch the job result. Use /cancel to stop your own active job.'),
     'moderation': ('Add this bot to your group with only the administrator rights you need.', 'Open /settings in the group to choose rules, greetings and protection.', 'Review your settings before using moderation actions on members.'),
     'postmaker': ('Prepare the text or media you want to publish.', 'Open /help post for the supported composition format.', 'Check the content and destination before publishing. Permissions still apply.'),
@@ -96,10 +96,6 @@ def commands(slug, active):
     manifests = {module.MANIFEST.slug: module.MANIFEST for module in MODULES}
     slugs = GROUP_CORE if slug == 'moderation' else (slug,)
     candidates = tuple(dict.fromkeys(command for key in slugs if key in manifests for command in manifests[key].commands))
-    # Specialized FileStore clones register /genlink in place of /get; combined
-    # suites keep Linkshare ownership, distinguished by their active /get.
-    if slug == 'filestore' and active is not None and 'genlink' in active and 'get' not in active:
-        candidates = ('genlink',) + candidates
     if slug == 'linkshare' and active is not None and 'batch' in active:
         candidates = (*candidates, 'batch')
     # Unknown registry state is not evidence that optional commands are loaded.
@@ -129,8 +125,10 @@ def overview(user, theme, *, active=None, help_mode=False):
     primary = configured or ('moderation',)
     identity = PROFILES[primary[0]][0] if len(primary) == 1 else 'Multi-plugin'
     icon = PROFILES[primary[0]][1] if len(primary) == 1 else 'bot'
+    copy = getattr(theme, 'worker_identity', {})
+    identity = rich_esc(copy.get('name') or identity)
     title = f'{identity}' + (' · Help' if help_mode else '')
-    visible = [slug for slug in (*primary, 'moderation') if allowed(theme, slug) and commands(slug, active)]
+    visible = [slug for slug in (*primary, 'moderation') if allowed(theme, slug) and (commands(slug, active) or slug == 'filestore')]
     visible = list(dict.fromkeys(visible))
     rows = []
     for slug in dict.fromkeys((*primary, 'moderation')):
@@ -139,11 +137,14 @@ def overview(user, theme, *, active=None, help_mode=False):
         preferred = [command for command in QUICK_START[slug] if command in available]
         examples = (' · '.join('/' + command for command in (preferred or available[:3]))
                     if available else 'Unknown' if active is None else 'Not registered')
-        summary = examples if help_mode else (TASKS[slug] if available else
+        summary = TASKS[slug] if slug == 'filestore' else examples if help_mode else (TASKS[slug] if available else
             'Availability unknown · refresh to check.' if active is None else 'Not registered in this bot.')
         rows.append((markup(f'{theme.emoji(accent)} {rich_esc(name)}'), summary))
     lines = [f'{theme.emoji("wave")} Welcome, <b>{rich_esc(display_name(user) or "there")}</b>.']
-    if len(primary) == 1:
+    custom_intro = copy.get('help' if help_mode else 'welcome')
+    if custom_intro:
+        lines.append(rich_esc(custom_intro))
+    elif len(primary) == 1:
         lines.append(PROFILES[primary[0]][2])
     else:
         lines.append('Choose a workspace below. Each tool has its own getting-started guide and command list.')
@@ -175,6 +176,14 @@ def plugin_screen(user, theme, slug, *, active=None, page=0):
     if slug not in PROFILES or not allowed(theme, slug):
         return None
     available = commands(slug, active)
+    if slug == 'filestore':
+        if page != 0:
+            return None
+        return Screen(panel('FileStore · Existing links', icon=theme.emoji('lock'),
+            lines=list(WORKFLOWS[slug]),
+            note='No archive creation commands are installed. This guide does not prove the stored link or channel remains available.',
+            footer='Existing links only · open Help for available group tools.'),
+            Keyboard([[theme.button('Get started', icon='bolt', callback_data='worker:guide:filestore')], navigation(theme)]))
     if not available:
         return None
     pages = (len(available) + PAGE_SIZE - 1) // PAGE_SIZE
@@ -228,12 +237,15 @@ def callback(data, user, theme, *, active=None):
 def about_screen(user, theme, *, active=None):
     """Worker-owned About panel, without controller promotion or infrastructure details."""
     from .screens import Screen
+    from richgram import rich_esc
+    copy = getattr(theme, 'worker_identity', {})
     configured = selected(theme) or ('moderation',)
     identity = PROFILES[configured[0]][0] if len(configured) == 1 else 'Multi-plugin'
     rows = tuple((markup(f'{theme.emoji(PROFILES[slug][1])} {PROFILES[slug][0]}'), str(len(commands(slug, active))))
                  for slug in dict.fromkeys((*configured, 'moderation')) if commands(slug, active))
+    identity = rich_esc(copy.get('name') or identity)
     body = panel(f'About · {identity}', icon=theme.emoji('info'), subtitle='Purpose & available tools',
-                 lines=[PROFILES[slug][2] for slug in configured],
+                 lines=[rich_esc(copy['about'])] if copy.get('about') else [PROFILES[slug][2] for slug in configured],
                  table=Table(headers=('Tools', 'Commands'), rows=rows),
                  note='Availability depends on this bot’s configuration. Private data and administrator actions remain permission-protected.',
                  footer='Open Help for usage and available commands.')
@@ -323,16 +335,12 @@ def command_screen(user, theme, name, *, active=None):
     slugs = GROUP_CORE if owner == 'moderation' else (owner,) if owner else ()
     manifest = next((module.MANIFEST for module in MODULES
                      if module.MANIFEST.slug in slugs and (name in module.MANIFEST.commands or
-                        (owner == 'filestore' and name == 'genlink' and 'get' not in (active or ())) or
                         (owner == 'linkshare' and name == 'batch'))), None)
-    description = ('Create a single-message archive delivery link (Owner, private chat).'
-                   if owner == 'filestore' and name == 'genlink' else DESCRIPTIONS[name])
+    description = DESCRIPTIONS[name]
     rows = [(markup(f'<code>/{name}</code>'), description)]
     guide = COMMAND_GUIDES.get(name)
-    if name == 'genlink' and owner == 'filestore':
-        guide = ('/genlink', 'Send the command without arguments in private chat as this bot’s Owner, then send or forward one message. Follow any access/configuration checks shown.')
-    elif name == 'genlink' and owner == 'linkshare':
-        guide = ('/genlink -1001234567890', 'Owner, private: register the channel using /settings add ID first. Both you and the bot need channel invite authority. Creates normal and request bot links, not file links. Opening one requests a temporary channel invite.')
+    if name == 'genlink' and owner == 'linkshare':
+        guide = ('/genlink -1001234567890', 'Owner, private: register a managed channel in /settings first. Creates normal and request bot links, not file links.')
     if name == 'batch' and owner == 'linkshare':
         guide = ('/batch -1001234567890 -1009876543210', 'Owner, private: provide 1–5 unique managed enabled channel IDs. All targets are checked before issuing normal/request bot links. No replied file is needed.')
     if guide:
@@ -379,7 +387,7 @@ def guide_screen(user, theme, slug, *, active=None):
     if slug not in PROFILES or not allowed(theme, slug):
         return None
     available = commands(slug, active)
-    if not available:
+    if not available and slug != 'filestore':
         return None
     title, icon, _ = PROFILES[slug]
     steps = WORKFLOWS[slug]
@@ -390,7 +398,8 @@ def guide_screen(user, theme, slug, *, active=None):
                  note='Follow the steps above, then send the command when ready. Access checks still apply.',
                  footer='Need exact syntax? Send /help followed by a command name.')
     keys = []
-    keys.append([theme.button('Browse commands', icon='search', callback_data=f'worker:{slug}:0', style=ButtonStyle.PRIMARY)])
+    if available:
+        keys.append([theme.button('Browse commands', icon='search', callback_data=f'worker:{slug}:0', style=ButtonStyle.PRIMARY)])
     keys.append(navigation(theme))
     return Screen(body, Keyboard(keys))
 
@@ -405,7 +414,7 @@ def availability_screen(user, theme, *, active=None):
     for slug in dict.fromkeys((*(configured or ('moderation',)), 'moderation')):
         name, icon, _ = PROFILES[slug]
         count = len(commands(slug, active))
-        status = 'Unknown' if active is None else 'Commands registered' if count else 'Not registered'
+        status = 'Existing-link delivery only · no creation commands' if slug == 'filestore' else 'Unknown' if active is None else 'Commands registered' if count else 'Not registered'
         rows.append((markup(f'{theme.emoji(icon)} {name}'), status, str(count) if active is not None else 'Unknown'))
     body = panel('Tool availability', icon=theme.emoji('stats'), subtitle='Selected tools · current command registration',
                  table=Table(headers=('Tool', 'State', 'Commands'), rows=tuple(rows)),

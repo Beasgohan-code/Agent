@@ -32,11 +32,15 @@ def test_group_worker_registers_group_commands_and_navigation_only(tmp_path, plu
     assert bot.plugin_gate is not None  # Mandatory protection remains gated by its own permissions.
 
 
-@pytest.mark.parametrize('slug,command', [('encoder', 'encode'), ('leech', 'leech'), ('filestore', 'genlink')])
+@pytest.mark.parametrize('slug,command', [('encoder', 'encode'), ('leech', 'leech'), ('filestore', None)])
 def test_optional_worker_keeps_selected_tools_and_required_plugin_controls(tmp_path, slug, command):
     bot = build_worker(tmp_path, (slug,))
     registered = set(bot.registry.active_commands())
-    assert command in registered
+    if command is not None:
+        assert command in registered
+    else:
+        assert bot.deeplinks.handles("archive_" + "a" * 32)
+        assert not {"get", "genlink", "batch", "custom_batch"} & registered
     assert {'plugins', 'plugin', 'menu', 'about'} <= registered
     assert not {'restart', 'db', 'owner', 'addsudo', 'clone', 'plans', 'addpremium'} & registered
     assert {m.slug for m in bot.registry.manifests()} == set(GROUP_CORE) | {'core', 'ops', slug}

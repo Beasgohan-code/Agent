@@ -10,7 +10,8 @@ from dataclasses import replace
 from .revisions import CloneConfigurationRevisions, RevisionConflict
 
 CONFIG_FIELDS = frozenset({'profile', 'selected_plugins', 'ai_api_key', 'ai_model',
-                           'assistant_session', 'log_channel', 'storage_channel', 'name'})
+                           'assistant_session', 'log_channel', 'storage_channel', 'name',
+                           'welcome_text', 'help_text', 'about_text', 'presentation_style'})
 
 
 class ConfigurationWriteError(RuntimeError):

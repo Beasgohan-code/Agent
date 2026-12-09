@@ -212,3 +212,44 @@ def test_setup_cancel_after_committed_save_preserves_authoritative_encrypted_rec
                         await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', scope + ':%')
                     await db.close()
     asyncio.run(scenario())
+
+
+def test_factory_identity_revision_validation_and_owner_isolation(tmp_path):
+    from agent.modules.clone.configuration import ConfigurationWriteError
+    async def scenario():
+        scope = 'factory-identity:' + uuid.uuid4().hex
+        db = Database(os.environ['AGENT_TEST_DATABASE_URL'], scope=scope)
+        assert await db.connect()
+        try:
+            ctx, _, _ = build(tmp_path / 'context')
+            store = CloneStore(tmp_path, db=db, box=SecretBox(KEY))
+            manager = CloneManager(ctx.settings, store)
+            record = Clone(bot_id=111111111, owner_id=MEMBER, token=TOKEN_A,
+                selected_plugins=('encoder',), factory_template='encoder_studio')
+            await store.aadd(record, owner_limit=3, total_limit=5)
+            writer = manager.configuration
+            for actor, changes in ((999, {'welcome_text': 'Hijacked'}),
+                                   (MEMBER, {'about_text': 'x' * 1001}),
+                                   (MEMBER, {'help_text': 'bad\x00text'})):
+                with pytest.raises(ConfigurationWriteError):
+                    await writer.write(record.bot_id, actor_id=actor, expected_revision=1,
+                        request_id='invalid' + str(actor), changes=changes)
+                assert (await writer.read(record.bot_id))['desired_revision'] == 1
+            result = await writer.write(record.bot_id, actor_id=MEMBER, expected_revision=1,
+                request_id='identity', changes={'name': 'North Studio', 'welcome_text': 'Welcome North',
+                    'help_text': 'Your own jobs only.', 'about_text': 'North team'})
+            assert result['desired_revision'] == 2 and result['applied_revision'] == 0
+            pending = await writer.repository.pending_configuration(record.bot_id, revision=2)
+            assert pending.factory_template == 'encoder_studio'
+            assert pending.welcome_text == 'Welcome North'
+            assert manager.settings_for(pending).worker_identity['name'] == 'North Studio'
+            await store.aall()
+            assert store.get(record.bot_id).about_text == 'North team'
+            async with db._pool.acquire() as conn:
+                raw = await conn.fetchval("SELECT string_agg(value::text, ' ') FROM agent_documents WHERE name LIKE $1", scope + ':%')
+            assert TOKEN_A not in raw
+        finally:
+            async with db._pool.acquire() as conn:
+                await conn.execute('DELETE FROM agent_documents WHERE name LIKE $1', scope + ':%')
+            await db.close()
+    asyncio.run(scenario())

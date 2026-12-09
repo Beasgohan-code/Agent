@@ -746,7 +746,10 @@ def test_managed_creation_is_capability_gated_and_draft_only(tmp_path):
         msg = FakeMessage('/clone')
         await wizard.begin(msg)
         state = wizard.active(MEMBER)
-        buttons = [button for row in msg.markups[-1].inline_keyboard for button in row]
+        assert state.step == 'template'
+        press_template = query(state)
+        await wizard.press(None, press_template, state.nonce + ':preset:encoder_studio')
+        buttons = [button for row in press_template.message.edit_text.await_args.kwargs['reply_markup'].inline_keyboard for button in row]
         assert any(button.callback_data.endswith(':managed_create') for button in buttons)
         press = query(state)
         await wizard.press(client, press, state.nonce + ':managed_create')
@@ -807,7 +810,8 @@ def test_unknown_capability_keeps_manual_setup_without_lookup(tmp_path):
         await ctx.clone_setup.begin(msg)
         buttons = [button for row in msg.markups[-1].inline_keyboard for button in row]
         assert not any(button.callback_data.endswith(':managed_create') for button in buttons)
-        assert 'Send the token' in msg.replies[-1]
+        assert ctx.clone_setup.active(MEMBER).step == 'template'
+        assert 'Choose a starting point' in msg.replies[-1]
         ctx.client.get_me.assert_not_awaited()
     asyncio.run(scenario())
 
@@ -835,6 +839,7 @@ def test_resume_restores_native_option_without_extending_expiry(tmp_path):
         wizard = ctx.clone_setup
         await wizard.begin(FakeMessage('/clone'))
         state = wizard.active(MEMBER)
+        await wizard.press(None, query(state), state.nonce + ':preset:encoder_studio')
         expiry = state.expires
         ctx.client = SimpleNamespace(me=SimpleNamespace(can_manage_bots=True))
         msg = FakeMessage('/clone')

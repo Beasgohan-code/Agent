@@ -19,7 +19,8 @@ EMOJI_FALLBACKS, CUSTOM_EMOJI_IDS = emoji_table()
 class Theme:
     """Renders UI glyphs, upgrading them to custom emoji when available."""
 
-    def __init__(self, custom_emoji: Mapping[str, int] | None = None, *, worker_plugins=None) -> None:
+    def __init__(self, custom_emoji: Mapping[str, int] | None = None, *, worker_plugins=None, worker_identity=None) -> None:
+        self.worker_identity = dict(worker_identity or {})
         self.worker_plugins = None if worker_plugins is None else tuple(worker_plugins)
         source = emoji_table()[1] if custom_emoji is None else custom_emoji
         self._custom_emoji = {

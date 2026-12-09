@@ -283,7 +283,7 @@ def build(ctx):
     def _state_text(row: dict) -> str:
         if not row["enabled"]:
             return "off"
-        if not row["commands"]:
+        if not row["commands"] and not row.get("routed_handlers"):
             return "idle"
         return "on (locked)" if row["protected"] else "on"
 
@@ -311,7 +311,7 @@ def build(ctx):
             table=Table(headers=("Plugin", "State"), rows=rows),
             lines=["Group Management includes moderation, welcome messages, anti-spam, filters, reports and verification."] + [
                 f"{html.escape(row.get('name') or row['slug'])}: {html.escape(_idle_reason(row))}"
-                for row in state if row["enabled"] and not row["commands"]
+                for row in state if row["enabled"] and not row["commands"] and not row.get("routed_handlers")
             ],
             note="Group Management stays on and uses no optional slots. Group admins configure its individual rules through /settings.",
             footer="Optional switches control this bot’s runtime. Group activation still requires approval and an available slot.",
@@ -344,16 +344,17 @@ def build(ctx):
                 ('Runtime', _state_text(entry)),
                 ('Scope', str(entry.get('scope', 'unknown'))),
                 ('Registered commands', str(len(commands))),
-                ('Executable handlers', str(entry.get('tracked_handlers', 0))),
+                ('Dispatcher handlers', str(entry.get('tracked_handlers', 0))),
+                ('Gated routes', str(entry.get('routed_handlers', 0))),
                 ('Control', 'protected' if entry['protected'] else 'Owner managed'),
             ]),
             lines=[html.escape(str(entry.get('description') or 'No description supplied.')),
                    'Commands: ' + (' · '.join('/' + html.escape(cmd) for cmd in commands[:16]) or 'none registered'),
                    f'Group setup: <code>/plugin {html.escape(slug)} approve</code>, then a group admin activates it in that group’s /plugins.'],
-            note='Runtime on does not grant group approval or prove provider connectivity. Turning it off detaches handlers; it does not revoke approval or free group slots.',
+            note='Runtime on does not grant group approval or prove provider connectivity. Turning it off detaches dispatcher handlers and blocks gated routes; it does not revoke approval or free group slots.',
             footer='Refresh is read-only. Use /help for command usage; credentials are never displayed here.')
         buttons = []
-        if not entry['protected'] and entry.get('tracked_handlers', 0):
+        if not entry['protected'] and (entry.get('tracked_handlers', 0) or entry.get('routed_handlers', 0)):
             buttons.append([ctx.theme.button('Disable runtime…' if entry['enabled'] else 'Enable runtime',
                 icon='ban' if entry['enabled'] else 'bolt', style=ButtonStyle.DANGER if entry['enabled'] else ButtonStyle.PRIMARY,
                 callback_data=f'{PLUGIN_PREFIX}:ask:{slug}' if entry['enabled'] else f'{PLUGIN_PREFIX}:on:{slug}')])
@@ -420,11 +421,11 @@ def build(ctx):
             await _edit_plugin(query, body, keyboard)
             if action == 'off' and not current['enabled']:
                 reason = f'{slug} is already off.'
-            elif not current.get('tracked_handlers'):
+            elif not (current.get('tracked_handlers') or current.get('routed_handlers')):
                 reason = f'{slug} cannot start: {_idle_reason(current)}. Configure this bot and restart with authorization.'
             else:
                 reason = f'{slug} is already on. Group use still needs Owner approval and group-admin activation.'
-            await query.answer(reason[:195], show_alert=not bool(current.get('tracked_handlers')))
+            await query.answer(reason[:195], show_alert=not bool(current.get('tracked_handlers') or current.get('routed_handlers')))
             return
         if events is not None:
             events.emit("plugin", slug=slug, action=action, by=presser)
@@ -606,7 +607,7 @@ def build(ctx):
             state = runtime.state()
             management = [entry for entry in state if entry["slug"] in GROUP_CORE]
             rows = [("Group Management", "On" if all(entry["enabled"] for entry in management) else "Degraded")] if management else []
-            rows += [(entry.get("name") or entry["slug"], "Off" if not entry["enabled"] else "On" if entry["commands"] else "Idle")
+            rows += [(entry.get("name") or entry["slug"], "Off" if not entry["enabled"] else "On" if entry["commands"] or entry.get("routed_handlers") else "Idle")
                      for entry in state if entry["slug"] not in {*GROUP_CORE, "ops", "core"}]
             await reply(message, panel("Plugin inventory", subtitle="Read-only runtime inspection",
                 table=Table(headers=("Plugin", "Runtime"), rows=tuple(rows)),
@@ -674,7 +675,7 @@ def build(ctx):
             return
         if not changed:
             current = next(row for row in runtime.state() if row['slug'] == slug)
-            if action == 'on' and not current.get('tracked_handlers'):
+            if action == 'on' and not (current.get('tracked_handlers') or current.get('routed_handlers')):
                 explanation = f'Cannot start {slug}: {_idle_reason(current)}. Configure this bot and restart with authorization.'
             else:
                 explanation = f'{slug} is already {action}. No duplicate handlers were attached.'

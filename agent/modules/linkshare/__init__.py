@@ -31,7 +31,7 @@ MANIFEST = PluginManifest(
     name="Linkshare",
     version="1.1.0",
     description="Managed channel invites; existing file-link access and revocation retained.",
-    commands=("genlink", "links", "revoke"),
+    commands=("genlink", "batch", "links", "revoke"),
     permissions=("messages.read", "storage.read", "storage.write"),
 )
 
@@ -372,12 +372,12 @@ def build(ctx):
         # safe fallback when that optional module failed to build.
         has_batch_owner = any("batch" in item.commands for item in registry.manifests())
     else:
-        selected = tuple(ctx.settings.plugins or ())
-        has_batch_owner = selected == ("*",) or "filestore" in selected
+        has_batch_owner = False  # Archive creation commands are permanently retired.
     if not has_batch_owner:
-        from dataclasses import replace
         handlers["batch"] = genlink
-        manifest = replace(MANIFEST, commands=(*MANIFEST.commands, "batch"))
+    else:
+        from dataclasses import replace
+        manifest = replace(MANIFEST, commands=tuple(c for c in MANIFEST.commands if c != "batch"))
     return manifest, {name: identified(handler) for name, handler in handlers.items()}
 
 

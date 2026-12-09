@@ -84,6 +84,7 @@ def build(ctx):
     ctx.clones = manager
     from .control_centre import CloneControlCentre
     control_centre = CloneControlCentre(ctx, manager)
+    ctx.clone_control_centre = control_centre
     if ctx.actions is not None and not ctx.actions.handles('cc:x'):
         ctx.actions.register('cc', control_centre.press)
     from ...platform.roles import SudoStore
@@ -704,4 +705,11 @@ def extra_handlers(ctx):
     """Only private setup messages reach the guided clone workflow."""
     from pyrogram import filters
     from pyrogram.handlers import MessageHandler
-    return [MessageHandler(ctx.clone_setup.receive, filters.private & filters.text)]
+    async def receive(client, message):
+        uid = getattr(getattr(message, 'from_user', None), 'id', None)
+        if ctx.clone_setup.active(uid):
+            ctx.clone_control_centre.identity_drafts.pop(uid, None)
+            await ctx.clone_setup.receive(client, message)
+        elif not await ctx.clone_control_centre.receive_identity(client, message):
+            await ctx.clone_setup.receive(client, message)
+    return [MessageHandler(receive, filters.private & filters.text)]

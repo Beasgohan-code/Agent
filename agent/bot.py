@@ -75,7 +75,11 @@ class AgentBot:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self.theme = Theme(worker_plugins=settings.plugins
+        worker = (settings.db_scope or '').startswith('clone:')
+        self.theme = Theme(custom_emoji={} if worker and (settings.worker_identity or {}).get('style') == 'unicode' else None,
+                           worker_plugins=settings.plugins
+                           if (settings.db_scope or '').startswith('clone:') else None,
+                           worker_identity=settings.worker_identity
                            if (settings.db_scope or '').startswith('clone:') else None)
         self.keepalive = KeepAlive(settings.keepalive_origin)
         self.health = HealthMonitor(
@@ -269,6 +273,9 @@ class AgentBot:
                 from .ui.identity import presentation
                 handlers = {name: presentation(handler, worker=worker) for name, handler in handlers.items()}
                 self.registry.register(manifest, handlers)
+                self.runtime.track_routes(manifest.slug,
+                    len(set(self.actions._routes) - set(action_routes)) +
+                    len(set(self.deeplinks._routes) - set(link_routes)))
                 built.append(module)
             except Exception:
                 self.actions._routes = action_routes

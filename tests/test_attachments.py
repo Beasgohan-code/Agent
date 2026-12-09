@@ -175,7 +175,7 @@ def test_setthumb_refuses_a_document_that_is_not_an_image(tmp_path):
 # --- the attachment is on the file that gets sent -------------------------
 
 
-def test_get_sends_the_stored_caption_and_thumb(tmp_path):
+def test_existing_stored_delivery_sends_the_saved_caption_and_thumb(tmp_path):
     ctx = make_ctx(tmp_path)
     ctx.chats.put(CHAT, CAPTION_KEY, "{name} ({size})")
     ctx.chats.put(CHAT, THUMB_KEY, "thumb-id")
@@ -185,8 +185,9 @@ def test_get_sends_the_stored_caption_and_thumb(tmp_path):
     _manifest, handlers = filestore.build(ctx)
     message = FakeMessage(f"/get {stored.id}")
 
-    client = FakeClient()
-    run(handlers["get"], message, client)
+    assert "get" not in handlers
+    from agent.utils.delivery import send_stored
+    asyncio.run(send_stored(message, ctx.storage, stored, **attachment_kwargs(ctx.chats, CHAT, name=stored.name, size="32 B")))
 
     # /get now delivers through the message (one path for every store), so the
     # attachment is checked where the file actually leaves the bot.
@@ -211,7 +212,7 @@ class BatchItem:
         return self._path
 
 
-def test_a_batch_saves_the_replied_file_and_the_ones_after_it(tmp_path):
+def test_retired_batch_does_not_download_replied_or_subsequent_files(tmp_path):
     ctx = make_ctx(tmp_path)
     _manifest, handlers = filestore.build(ctx)
     files = []
@@ -222,14 +223,13 @@ def test_a_batch_saves_the_replied_file_and_the_ones_after_it(tmp_path):
     message = FakeMessage("/batch 3")
     message.reply_to_message = SimpleNamespace(id=100)
 
-    run(handlers["batch"], message, FakeClient(messages=files))
+    assert "batch" not in handlers
+    assert filestore.extra_handlers(ctx) == []
+    assert ctx.storage.list_owned(USER) == []
+    assert all(not item.downloaded for item in files)
 
-    assert "Batch saved" in message.replies[0]
-    assert len(ctx.storage.list_owned(USER)) == 3
-    assert all(item.downloaded for item in files)
 
-
-def test_a_batch_of_messages_without_files_says_so(tmp_path):
+def test_retired_batch_has_no_watcher_for_plain_messages(tmp_path):
     ctx = make_ctx(tmp_path)
     _manifest, handlers = filestore.build(ctx)
     message = FakeMessage("/batch 2")
@@ -237,9 +237,11 @@ def test_a_batch_of_messages_without_files_says_so(tmp_path):
     plain = [SimpleNamespace(id=100, document=None, photo=None, video=None, audio=None,
                              voice=None, animation=None)]
 
-    run(handlers["batch"], message, FakeClient(messages=plain))
-
-    assert "Nothing saved" in message.replies[0]
+    assert "batch" not in handlers
+    assert filestore.extra_handlers(ctx) == []
+    assert len(plain) == 1 and plain[0].document is None
+    assert message.replies == []
+    assert ctx.storage.list_owned(USER) == []
 
 
 def test_retired_check_does_not_remove_archive_data(tmp_path):

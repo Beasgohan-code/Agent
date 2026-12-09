@@ -376,7 +376,7 @@ async def test_channel_batch_generates_both_modes_and_stops_after_unknown_effect
 @pytest.mark.asyncio
 async def test_existing_batch_command_delegates_negative_ids_but_respects_runtime(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
-    from agent.modules import filestore
+    from agent.modules import filestore, linkshare
     from test_plugins import make_ctx
     from test_archive_links import request
     from test_execution_gate import gate
@@ -385,14 +385,16 @@ async def test_existing_batch_command_delegates_negative_ids_but_respects_runtim
     ctx.plugin_gate = execution
     channel_command = AsyncMock(return_value=True)
     monkeypatch.setattr('agent.modules.linkshare.subscription.build_channels', lambda ctx: channel_command)
-    _, handlers = filestore.build(ctx)
+    assert filestore.build(ctx)[1] == {}
+    _, handlers = linkshare.build(ctx)
+    handler = execution.wrap('linkshare', handlers['batch'])
     msg = request('/batch -100123 -100456')
-    await handlers['batch'](None, msg)
+    await handler(None, msg)
     channel_command.assert_awaited_once_with(None, msg)
     execution.runtime.wants_disabled = lambda slug: slug == 'linkshare'
-    await handlers['batch'](None, request('/batch -100123'))
+    await handler(None, request('/batch -100123'))
     assert channel_command.await_count == 1
-    assert set(handlers) == set(filestore.MANIFEST.commands)
+    assert set(handlers) == set(linkshare.MANIFEST.commands)
 
 
 @pytest.mark.asyncio
@@ -647,7 +649,8 @@ def test_linkshare_combined_batch_has_one_command_owner(tmp_path):
     ctx.registry.register(first, callbacks)
     second, callbacks = linkshare.build(ctx)
     ctx.registry.register(second, callbacks)
-    assert 'batch' not in second.commands
+    assert 'batch' not in first.commands
+    assert 'batch' in second.commands
     assert sum('batch' in m.commands for m in ctx.registry.manifests()) == 1
 
 
@@ -817,3 +820,75 @@ async def test_recipient_unavailable_link_has_safe_recovery_without_provider_cal
     body = msg.reply.await_args.args[0]
     assert 'Channel link unavailable' in body and 'person who shared' in body
     client.get_chat.assert_not_awaited()
+
+
+def test_archive_creation_permanently_retired_and_channel_batch_preserved(tmp_path):
+    from agent.modules import filestore, linkshare
+    from agent.platform.manifest import PluginRegistry
+    from agent.platform.deeplinks import DeepLinkRouter
+    from test_plugins import make_ctx
+    ctx = make_ctx(tmp_path)
+    ctx.registry = PluginRegistry()
+    ctx.deeplinks = DeepLinkRouter()
+    manifest, handlers = filestore.build(ctx)
+    assert manifest.commands == () and handlers == {}
+    assert filestore.extra_handlers(ctx) == []
+    assert not hasattr(ctx, '_filestore_conversation')
+    assert ctx.deeplinks.handles('archive_existing')
+    ctx.registry.register(manifest, handlers)
+    manifest, handlers = linkshare.build(ctx)
+    ctx.registry.register(manifest, handlers)
+    assert 'batch' in handlers
+    assert ctx.registry._command_owner['batch'] == 'linkshare'
+    assert 'get' not in ctx.registry.active_commands()
+    assert 'custom_batch' not in ctx.registry.active_commands()
+
+
+@pytest.mark.asyncio
+async def test_retired_archive_conversation_cannot_copy_or_generate(tmp_path):
+    from unittest.mock import AsyncMock
+    from types import SimpleNamespace as NS
+    from agent.modules.filestore.conversation import ArchiveConversation
+    from test_archive_links import request
+    generate = AsyncMock()
+    client = NS(copy_message=AsyncMock(), get_messages=AsyncMock())
+    flow = ArchiveConversation(NS(), generate)
+    message = request('/custom_batch 10 12')
+    assert await flow.start(client, message, 'custom_batch') is False
+    assert await flow.receive(client, message) is False
+    assert flow.state is None
+    generate.assert_not_awaited()
+    client.copy_message.assert_not_awaited()
+    assert 'permanently removed' in message.reply.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_retired_filestore_still_delivers_preexisting_tokens_without_creation_commands():
+    import uuid
+    from agent.platform.db import Database
+    from agent.modules import filestore
+    from test_archive_links import context, request, client
+    url = os.environ.get('AGENT_TEST_DATABASE_URL')
+    if not url:
+        pytest.skip('Disposable storage required')
+    db = Database(url, scope='retired-delivery:' + uuid.uuid4().hex, required=True)
+    assert await db.connect()
+    try:
+        ctx = context(db)
+        ctx.storage = None
+        manifest, handlers = filestore.build(ctx)
+        assert manifest.commands == () and handlers == {}
+        token = 'a'*32
+        async with db._pool.acquire() as conn:
+            await conn.execute('''INSERT INTO agent_archive_links
+                (tenant,token,owner_id,channel_id,first_id,last_id,max_uses)
+                VALUES($1,$2,11,-100,10,10,1)''', db.scope, token)
+        bot = client()
+        await ctx.deeplinks.dispatch(bot, request('/start archive_' + token, uid=22, mid=800), 'archive_' + token)
+        bot.copy_message.assert_awaited_once_with(22, -100, 10)
+        await ctx.deeplinks.dispatch(bot, request('/start archive_' + token, uid=22, mid=800), 'archive_' + token)
+        assert bot.copy_message.await_count == 1
+        await ctx.deeplinks.dispatch(bot, request('/start archive_' + token, uid=22, mid=801), 'archive_' + token)
+        assert bot.copy_message.await_count == 1
+    finally:
+        await db.close()

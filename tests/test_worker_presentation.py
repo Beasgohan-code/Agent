@@ -10,7 +10,7 @@ from agent.ui.theme import Theme
 
 
 @pytest.mark.parametrize('slug,title,command', [
-    ('filestore', 'FileStore', 'get'), ('encoder', 'Encoder', 'encode'),
+    ('filestore', 'FileStore', None), ('encoder', 'Encoder', 'encode'),
     ('moderation', 'Group Management', 'warn'), ('postmaker', 'Post maker', 'post'),
     ('linkshare', 'Linkshare', 'genlink'), ('leech', 'Leech', 'leech'),
     ('music', 'Music', 'play'), ('ai_agent', 'AI Agent', 'ask'),
@@ -18,10 +18,10 @@ from agent.ui.theme import Theme
 def test_single_plugin_worker_has_its_own_home_help_and_options(slug, title, command):
     theme = Theme(worker_plugins=(slug,))
     user = SimpleNamespace(first_name='<Alice>', last_name='')
-    active = {'start', 'help', command, 'warn', 'settings'}
+    active = {'start', 'help', 'warn', 'settings'} | ({command} if command else set())
     for screen in (welcome_screen(user, theme, active=active), help_screen(user, theme, active=active)):
         assert title in screen.rich_text
-        if screen.rich_text == help_screen(user, theme, active=active).rich_text:
+        if command and screen.rich_text == help_screen(user, theme, active=active).rich_text:
             assert '/'+command in screen.rich_text
         assert 'Your group. Your workspace.' not in screen.rich_text
         assert 'Not registered' not in screen.rich_text

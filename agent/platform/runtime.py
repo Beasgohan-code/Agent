@@ -36,6 +36,7 @@ class PluginRuntime:
         self._db = db
         self.protected = tuple(dict.fromkeys((*PROTECTED, *protected)))
         self._handlers: dict[str, list[tuple[Any, int]]] = {}
+        self._routed_handlers: dict[str, int] = {}
         self._client = None
         self._disabled: set[str] = set()
         self.change_hook: Callable[[], None] | None = None
@@ -130,7 +131,7 @@ class PluginRuntime:
 
     def enable(self, slug: str) -> bool:
         """Re-attach the handlers recorded for *slug*."""
-        if slug not in self._handlers:
+        if slug not in self._handlers and not self._routed_handlers.get(slug):
             return False
         if self.registry.is_enabled(slug) and slug not in self._disabled:
             return False
@@ -181,6 +182,16 @@ class PluginRuntime:
             except Exception:
                 logger.warning("Plugin change notification failed; handlers remain updated.")
 
+    def track_routes(self, slug: str, count: int) -> None:
+        """Inventory routes already wrapped by the plugin execution gate.
+
+        Routed handlers remain attached to their shared router; runtime switches
+        change their gate, not the controller's shared start/callback dispatcher.
+        """
+        if type(count) is not int or count < 0:
+            raise ValueError('Invalid routed handler count')
+        self._routed_handlers[slug] = count
+
     def state(self) -> list[dict]:
         rows = []
         for manifest in self.registry.manifests():
@@ -194,6 +205,7 @@ class PluginRuntime:
                     "description": manifest.description,
                     "scope": manifest.scope,
                     "tracked_handlers": len(self._handlers.get(manifest.slug, [])),
+                    "routed_handlers": self._routed_handlers.get(manifest.slug, 0),
                     "protected": self.is_protected(manifest.slug),
                 }
             )

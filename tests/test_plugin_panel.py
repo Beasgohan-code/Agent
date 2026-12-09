@@ -88,7 +88,9 @@ def test_the_default_build_ships_nine_plugins_plus_the_shell(tmp_path):
     # Optional modules left out by the deployment register nothing.
     assert {"renamer", "utilities"} <= set(not_selected(bot.settings.plugins))
     assert "encode" in set(bot.registry.active_commands())
-    assert {"get", "leech", "ban", "plugins"} <= set(bot.registry.active_commands())
+    assert {"leech", "ban", "plugins"} <= set(bot.registry.active_commands())
+    assert "get" not in bot.registry.active_commands()
+    assert bot.deeplinks.handles("archive_" + "a"*32)
 
 
 def test_the_shell_survives_even_when_plugins_names_nothing_else(tmp_path):
@@ -245,13 +247,15 @@ def test_persisted_off_plugins_can_be_enabled_after_rebuild_without_restart(tmp_
     rebuilt = make_bot(tmp_path)
     assert not rebuilt.registry.is_enabled('filestore')
     entry = next(row for row in rebuilt.runtime.state() if row['slug'] == 'filestore')
-    assert entry['tracked_handlers'] > 0
+    assert entry['tracked_handlers'] == 0
+    assert entry['routed_handlers'] == 1
     client = MagicMock()
     rebuilt.runtime.attach(client)
     assert rebuilt.runtime.enable('filestore')
     assert rebuilt.registry.is_enabled('filestore')
     assert client.add_handler.call_count == entry['tracked_handlers']
-    assert 'get' in rebuilt.registry.active_commands()
+    assert 'get' not in rebuilt.registry.active_commands()
+    assert rebuilt.deeplinks.handles('archive_' + 'a'*32)
     assert not rebuilt.runtime.enable('filestore')
     assert client.add_handler.call_count == entry['tracked_handlers']
 
@@ -282,3 +286,27 @@ def test_runtime_failures_have_actionable_sanitized_callback_reply(tmp_path, mon
     assert '/errors' in query.answers[0][0]
     assert 'secret' not in query.answers[0][0]
     assert query.answers[0][1]
+
+
+def test_commandless_archive_runtime_controls_gate_existing_link_route(tmp_path, monkeypatch):
+    async def scenario():
+        bot = make_bot(tmp_path)
+        route = bot.deeplinks._routes['archive']
+        assert route is not None
+        entry = next(row for row in bot.runtime.state() if row['slug'] == 'filestore')
+        assert entry['tracked_handlers'] == 0
+        assert entry['routed_handlers'] == 1
+        assert bot.runtime.disable('filestore')
+        from pyrogram.enums import ChatType
+        from unittest.mock import Mock
+        message = FakeMessage('/start archive_' + 'a'*32)
+        message.chat.type = ChatType.PRIVATE
+        storage = Mock(side_effect=AssertionError('disabled route reached storage'))
+        monkeypatch.setattr('agent.modules.filestore.channel_links.database', storage)
+        await bot.deeplinks.dispatch(None, message, 'archive_' + 'a'*32)
+        storage.assert_not_called()
+        assert any('No plugin action was run' in text for text in message.replies)
+        assert bot.runtime.enable('filestore')
+        assert bot.deeplinks._routes['archive'] is route
+        assert 'get' not in bot.registry.active_commands()
+    asyncio.run(scenario())

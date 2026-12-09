@@ -68,6 +68,11 @@ class Clone:
     #: (see :mod:`agent.modules.clone.profiles`). Empty means ``standard``.
     profile: str = "standard"
     selected_plugins: tuple[str, ...] = ()
+    factory_template: str = ""
+    presentation_style: str = "native"
+    welcome_text: str = ""
+    help_text: str = ""
+    about_text: str = ""
     ai_api_key: str | None = field(default=None, repr=False)
     ai_model: str | None = None
     assistant_session: str | None = field(default=None, repr=False)
@@ -172,6 +177,11 @@ class CloneStore:
                     disabled=bool(entry.get("disabled")),
                     profile=str(entry.get("profile") or "standard"),
                     selected_plugins=tuple(entry.get("selected_plugins") or ()),
+                    factory_template=str(entry.get("factory_template") or ""),
+                    presentation_style=entry.get("presentation_style", "native"),
+                    welcome_text=entry.get("welcome_text", ""),
+                    help_text=entry.get("help_text", ""),
+                    about_text=entry.get("about_text", ""),
                     assistant_session=assistant_session,
                     ai_api_key=ai_key,
                     ai_model=entry.get("ai_model"),

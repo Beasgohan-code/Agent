@@ -15,10 +15,11 @@ def test_no_check_registration_or_worker_help(scope, plugins):
     assert 'check' not in manifest.commands
     assert 'check' not in handlers
     assert 'check' not in commands('filestore', set(handlers))
-    assert 'batch' in handlers and 'custom_batch' in handlers
+    assert not {'genlink', 'get', 'batch', 'custom_batch'} & set(handlers)
+    assert not filestore.extra_handlers(ctx(scope=scope, plugins=plugins))
     assert set(manifest.commands) == set(handlers)
 
 
-def test_specialized_clone_only_exposes_archive_creation_commands():
+def test_specialized_clone_exposes_no_retired_archive_creation_commands():
     manifest, handlers = filestore.build(ctx())
-    assert set(handlers) == {'genlink', 'batch', 'custom_batch'}
+    assert manifest.commands == () and handlers == {}

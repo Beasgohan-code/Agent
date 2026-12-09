@@ -205,3 +205,76 @@ def test_clone_home_is_focused_with_technical_details_in_diagnostics(tmp_path):
         assert 'Registered / enabled commands' in details
         assert TOKEN_A not in details
     asyncio.run(scenario())
+
+
+def test_template_dashboards_expose_only_observed_enabled_feature_cards(tmp_path):
+    from agent.modules.clone.catalog import FACTORY_TEMPLATES
+    from agent.modules import MODULES
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        manifests = {m.MANIFEST.slug: m.MANIFEST for m in MODULES}
+        async def handler(*args):
+            pass
+        for index, template in enumerate(FACTORY_TEMPLATES.values()):
+            bot_id = 111111111 + index
+            clone = Clone(bot_id, MEMBER, TOKEN_A, selected_plugins=template.plugins,
+                          factory_template=template.slug)
+            ctx.clones._store.add(clone)
+            registry = PluginRegistry()
+            for slug in template.plugins:
+                manifest = manifests[slug]
+                registry.register(manifest, {c: handler for c in manifest.commands})
+            ctx.clones._running[bot_id] = (SimpleNamespace(registry=registry), SimpleNamespace(is_connected=True), '')
+            home = private_query(f'cc:{bot_id}:home')
+            await ctx.actions.dispatch(None, home)
+            assert template.title in home.edits[-1][0]
+            buttons = [b for row in home.edits[-1][1].inline_keyboard for b in row]
+            features = {b.callback_data.split(':')[-1] for b in buttons if ':feature:' in (b.callback_data or '')}
+            assert features == set(template.plugins)
+            for slug in template.plugins:
+                card = private_query(f'cc:{bot_id}:feature:{slug}')
+                await ctx.actions.dispatch(None, card)
+                assert card.edits and manifests[slug].name in card.edits[-1][0]
+                assert TOKEN_A not in card.edits[-1][0]
+            registry.disable(template.plugins[0])
+            stale = private_query(f'cc:{bot_id}:feature:{template.plugins[0]}')
+            await ctx.actions.dispatch(None, stale)
+            assert not stale.edits and stale.answers[-1][1]
+            foreign = private_query(f'cc:{bot_id}:feature:{template.plugins[-1]}', 999)
+            await ctx.actions.dispatch(None, foreign)
+            assert not foreign.edits
+        # A saved template is never sufficient proof of live feature availability.
+        ctx.clones._running.clear()
+        home = private_query('cc:111111111:home')
+        await ctx.actions.dispatch(None, home)
+        assert not any(':feature:' in (b.callback_data or '') for row in home.edits[-1][1].inline_keyboard for b in row)
+    asyncio.run(scenario())
+
+
+def test_factory_dashboard_controls_fit_maximum_identity_and_revision_sizes(tmp_path):
+    from unittest.mock import AsyncMock
+    from agent.modules.clone.revisions import initial
+    from agent.modules.clone.control_centre import CloneControlCentre
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        centre = CloneControlCentre(ctx, ctx.clones)
+        clone = Clone(999999999999, MEMBER, TOKEN_A, selected_plugins=('linkshare',), factory_template='link_sharing_hub',
+                      lifecycle_generation=999999999999)
+        state = initial()
+        state['desired_revision'] = 999999999999
+        ctx.clones.configuration.read = AsyncMock(return_value=state)
+        centre.store._db = SimpleNamespace()
+        registry = PluginRegistry()
+        async def handler(*args):
+            pass
+        from agent.modules.linkshare import MANIFEST
+        registry.register(MANIFEST, {c: handler for c in MANIFEST.commands})
+        ctx.clones._running[clone.bot_id] = (SimpleNamespace(registry=registry), SimpleNamespace(is_connected=True), '')
+        for view in ('home', 'configuration', 'feature'):
+            _, keys = await centre.render(clone, view, feature='linkshare')
+            assert all(len(row) <= 2 for row in keys.inline_keyboard)
+            for row in keys.inline_keyboard:
+                for button in row:
+                    if button.callback_data:
+                        assert len(button.callback_data.encode()) <= 64
+    asyncio.run(scenario())

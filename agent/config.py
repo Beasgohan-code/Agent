@@ -63,6 +63,8 @@ class Settings:
     api_id: int
     api_hash: str = field(repr=False)
     session_name: str = "agent"
+    # Tenant-owned presentation only; never used for authorization.
+    worker_identity: Mapping[str, str] | None = None
     # Optional operational knobs; every one has a working default.
     data_dir: Path = field(default_factory=lambda: Path("data"))
     #: Derived from the bot token so links stay valid across restarts without

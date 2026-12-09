@@ -614,3 +614,31 @@ def test_boot_restore_obeys_restart_budget_instead_of_bypassing_circuit(tmp_path
         assert await ctx.clones.restore() == ()
         assert ctx.clones._pending_recovery == {record.bot_id: 0}
     asyncio.run(scenario())
+
+
+def test_commandless_archive_compatibility_starts_but_disabled_plugin_does_not(tmp_path):
+    import pytest
+    from agent.platform.manifest import PluginRegistry
+    from agent.modules.filestore import MANIFEST
+    from agent.modules.clone.manager import CloneError
+    async def scenario():
+        ctx, _, _ = build(tmp_path)
+        disabled = False
+        class Worker(FakeBot):
+            def __init__(self, settings):
+                super().__init__(settings)
+                self.registry = PluginRegistry()
+                self.registry.register(MANIFEST, {})
+                if disabled:
+                    self.registry.disable('filestore')
+        ctx.clones._factory = Worker
+        record = Clone(bot_id=111111111, owner_id=MEMBER, token=TOKEN_A,
+                       selected_plugins=('filestore',), factory_template='filestore_pro')
+        await ctx.clones.start(record)
+        assert ctx.clones.is_running(record.bot_id)
+        await ctx.clones.stop(record.bot_id)
+        disabled = True
+        with pytest.raises(CloneError):
+            await ctx.clones.start(record)
+        assert not ctx.clones.is_running(record.bot_id)
+    asyncio.run(scenario())

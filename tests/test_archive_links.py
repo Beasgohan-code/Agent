@@ -51,15 +51,15 @@ def test_unconfigured_or_unauthorized_creation_has_no_telegram_effects():
             commands = build(ctx)
             bot = client()
             msg = request(uid=uid)
-            await commands["custom_batch"](bot, msg)
+            assert commands == {}
+            assert msg.reply.await_count == 0
             bot.get_messages.assert_not_awaited()
             bot.copy_message.assert_not_awaited()
-            assert msg.reply.await_count == 1
 
     asyncio.run(scenario())
 
 
-def test_pg_archive_link_creation_redemption_scope_replay_and_partial_delivery():
+def test_pg_existing_archive_redemption_scope_replay_and_partial_delivery():
     from agent.platform.db import Database
 
     if not os.environ.get("AGENT_TEST_DATABASE_URL"):
@@ -76,10 +76,11 @@ def test_pg_archive_link_creation_redemption_scope_replay_and_partial_delivery()
                 assert await db.connect()
             ctx = context(dbs[0])
             commands = build(ctx)
+            assert commands == {}  # No retired creation command is reintroduced.
             bot = client()
-            msg = request()
-            await commands["custom_batch"](bot, msg)
-            assert "archive_" in str(msg.reply.await_args.args[0])
+            # Seed a previously issued link through the retained storage primitive.
+            # Creation is not reachable from any bot command or watcher.
+            await create(ctx, 11, -100, 10, 12)
             async with dbs[0]._pool.acquire() as conn:
                 token = await conn.fetchval(
                     "SELECT token FROM agent_archive_links WHERE tenant=$1", scope
@@ -182,10 +183,10 @@ def test_bad_archive_sources_never_create_link_or_copy(monkeypatch, case):
                 NS(id=11, service=True),
                 NS(id=12),
             ]
-        creator = AsyncMock()
-        monkeypatch.setattr("agent.modules.filestore.channel_links.create", creator)
-        await build(ctx)["custom_batch"](bot, request())
-        creator.assert_not_awaited()
+        from agent.modules.filestore import channel_links
+        assert not hasattr(channel_links, 'create')
+        assert build(ctx) == {}
+        bot.get_messages.assert_not_awaited()
         bot.copy_message.assert_not_awaited()
 
     asyncio.run(scenario())
@@ -232,9 +233,10 @@ def test_pg_archive_revoke_authority_and_mid_delivery_stop():
             bot.copy_message.assert_not_awaited()
             assert await revoke(ctx, 11, token) is False
             second = await create(ctx, 11, -100, 10, 10)
-            req = request("/custom_batch revoke " + second)
-            await commands["custom_batch"](bot, req)
-            assert "revoked" in str(req.reply.await_args.args[0]).lower()
+            assert commands == {}
+            assert await revoke(ctx, 11, second) is True
+            async with db._pool.acquire() as conn:
+                assert await conn.fetchval("SELECT revoked FROM agent_archive_links WHERE tenant=$1 AND token=$2", db.scope, second) is True
         finally:
             if db.connected:
                 async with db._pool.acquire() as conn:
@@ -249,25 +251,14 @@ def test_pg_archive_revoke_authority_and_mid_delivery_stop():
     asyncio.run(scenario())
 
 
-def test_custom_selection_parser_rejects_ambiguous_or_oversize_batches():
-    from agent.modules.filestore.channel_links import selection
-
-    assert selection(["ids", "10", "30", "14"]) == [10, 30, 14]
-    assert selection(["10", "12"]) == [10, 11, 12]
-    for args in (
-        ["ids"],
-        ["ids", "10", "10"],
-        ["ids", "0"],
-        ["ids", "١"],
-        ["12", "10"],
-        ["1", "51"],
-        ["ids"] + [str(i) for i in range(1, 52)],
-    ):
-        with pytest.raises(ValueError):
-            selection(args)
+def test_retired_custom_selection_parser_is_not_an_importable_creation_surface():
+    from agent.modules.filestore import channel_links
+    assert not hasattr(channel_links, 'selection')
+    assert build(context()) == {}
 
 
-def test_pg_custom_selection_persists_and_delivers_only_selected_messages():
+
+def test_pg_existing_custom_selection_delivers_only_retained_selected_messages():
     from agent.platform.db import Database
 
     if not os.environ.get("AGENT_TEST_DATABASE_URL"):
@@ -284,9 +275,9 @@ def test_pg_custom_selection_persists_and_delivers_only_selected_messages():
             ctx = context(db)
             commands = build(ctx)
             bot = client()
-            bot.get_messages.return_value = [NS(id=10), NS(id=90), NS(id=14)]
-            await commands["custom_batch"](bot, request("/custom_batch ids 10 90 14"))
-            bot.get_messages.assert_awaited_once_with(-100, [10, 90, 14])
+            assert commands == {}
+            await create(ctx, 11, -100, 10, 10, message_ids=[10, 90, 14])
+            bot.get_messages.assert_not_awaited()
             async with db._pool.acquire() as conn:
                 row = await conn.fetchrow(
                     "SELECT token,message_ids FROM agent_archive_links WHERE tenant=$1",
@@ -315,36 +306,10 @@ def test_pg_custom_selection_persists_and_delivers_only_selected_messages():
     asyncio.run(scenario())
 
 
-def test_archive_message_references_are_bound_to_configured_channel():
-    from agent.modules.filestore.channel_links import message_selection
-
-    channel = -10012345
-    assert message_selection(
-        request("/custom_batch https://t.me/c/12345/10 https://t.me/c/12345/12"),
-        channel,
-    ) == ([10, 11, 12], False)
-    assert message_selection(
-        request("/custom_batch ids https://t.me/c/12345/20 10"), channel
-    ) == ([20, 10], True)
-    forwarded = request("/custom_batch")
-    forwarded.reply_to_message = NS(
-        forward_from_chat=NS(id=channel), forward_from_message_id=42
-    )
-    assert message_selection(forwarded, channel) == ([42], True)
-    forwarded.reply_to_message.forward_from_chat.id = -10067890
-    with pytest.raises(ValueError):
-        message_selection(forwarded, channel)
-    for value in (
-        "https://t.me/c/67890/10",
-        "https://t.me/c/12345/10?single",
-        "https://evil.example/c/12345/10",
-        "https://t.me/c/12345/0",
-        "https://t.me/c/12345/2147483648",
-    ):
-        with pytest.raises(ValueError):
-            message_selection(request("/custom_batch ids " + value), channel)
-    with pytest.raises(ValueError):
-        message_selection(request("/custom_batch"), channel)
+def test_retired_archive_reference_parser_is_not_an_importable_creation_surface():
+    from agent.modules.filestore import channel_links
+    assert not hasattr(channel_links, 'message_selection')
+    assert build(context()) == {}
 
 
 @pytest.mark.asyncio
@@ -356,10 +321,10 @@ async def test_forwarded_archive_creation_uses_same_validated_delivery_path():
         forward_from_chat=NS(id=-100), forward_from_message_id=10
     )
     # No database means fail closed even for a correctly forwarded archive item.
-    await build(ctx)["custom_batch"](bot, message)
+    assert build(ctx) == {}
     bot.get_messages.assert_not_awaited()
     bot.copy_message.assert_not_awaited()
-    assert message.reply.await_count == 1
+    message.reply.assert_not_awaited()
 
 
 def test_pg_archive_item_ledger_retains_confirmed_and_uncertain_copies():
@@ -411,19 +376,11 @@ def test_pg_archive_item_ledger_retains_confirmed_and_uncertain_copies():
     asyncio.run(scenario())
 
 
-def test_link_options_are_bounded_and_not_silently_ignored():
-    from agent.modules.filestore.channel_links import link_options
+def test_retired_link_creation_options_parser_is_not_exposed():
+    from agent.modules.filestore import channel_links
+    assert not hasattr(channel_links, 'link_options')
+    assert build(context()) == {}
 
-    assert link_options(["10", "12", "--uses=1", "--hours=2"]) == (["10", "12"], 2, 1)
-    for args in (
-        ["--uses=0"],
-        ["--hours=169"],
-        ["--uses=10001"],
-        ["--other=1"],
-        ["--uses=1", "--uses=2"],
-    ):
-        with pytest.raises(ValueError):
-            link_options(args)
 
 
 def test_pg_archive_use_limit_is_atomic_for_concurrent_requests():

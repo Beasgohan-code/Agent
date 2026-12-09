@@ -90,10 +90,12 @@ def test_build_creates_client_and_registers_handlers():
     assert isinstance(client, Client)
     # Music registers nothing without SESSION_STRING. Count command handlers,
     # callback/error routing and isolated background watchers separately.
-    assert bot.handler_count == 228
+    assert bot.handler_count == 225
+    assert not {"get", "custom_batch", "check"} & set(bot.registry.active_commands())
+    assert next(m.slug for m in bot.registry.manifests() if "batch" in m.commands) == "linkshare"
 
     handlers = client.dispatcher.groups[0]
-    assert sum(isinstance(h, MessageHandler) for h in handlers) == 213
+    assert sum(isinstance(h, MessageHandler) for h in handlers) == 211
     assert sum(isinstance(h, CallbackQueryHandler) for h in handlers) == 1
     assert sum(isinstance(h, ErrorHandler) for h in handlers) == 1
 
@@ -105,10 +107,10 @@ def test_build_creates_client_and_registers_handlers():
         if group == 0:
             continue
         assert len(client.dispatcher.groups[group]) == 1
-    # Four group-message watchers plus the private FileStore conversation;
+    # Group-message watchers plus private clone setup; no FileStore upload watcher;
     # three membership watchers, security and Linkshare join-request watchers.
     # Assert the mix, not module-order positions.
-    assert sum(isinstance(w, MessageHandler) for w in watchers) == 6
+    assert sum(isinstance(w, MessageHandler) for w in watchers) == 5
     assert sum(isinstance(w, ChatMemberUpdatedHandler) for w in watchers) == 3
     assert sum(isinstance(w, ChatJoinRequestHandler) for w in watchers) == 2
 
@@ -126,7 +128,7 @@ def test_every_command_has_a_scope_and_the_scopes_match_the_modules():
     client = bot.build()
 
     messages = [h for h in client.dispatcher.groups[0] if isinstance(h, MessageHandler)]
-    assert len(messages) == 213
+    assert len(messages) == 211
     assert all(h.filters is not None for h in messages)
 
     scopes = {c: m.scope for m in bot.registry.manifests() for c in m.commands}
@@ -137,7 +139,7 @@ def test_every_command_has_a_scope_and_the_scopes_match_the_modules():
     assert private == {
         "encode", "compress", "sample", "toaudio", "screens",
         "mediainfo",
-        "genlink", "links", "revoke",
+        "genlink", "batch", "links", "revoke",
         "clone", "panel", "mybots", "delclone", "clonestats",
     }
     assert group == {

@@ -1,4 +1,4 @@
-"""FileStore-only clones get archive /genlink without controller/linkshare collisions."""
+"""FileStore clones retain issued-link delivery, never retired creation entrypoints."""
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 import pytest
@@ -17,64 +17,55 @@ def ctx(scope='clone:111111111', plugins=('filestore',)):
     return value
 
 
-def test_clone_variant_commands_and_controller_compatibility():
-    context = ctx()
-    manifest, handlers = filestore.build(context)
-    assert 'genlink' in manifest.commands and 'get' not in manifest.commands
-    assert set(manifest.commands) == set(handlers)
-    registry = PluginRegistry()
-    registry.register(manifest, handlers)
-    active = set(registry.active_commands())
-    assert 'genlink' in commands('filestore', active)
-    home = overview(None, Theme(worker_plugins=('filestore',)), active=active)
-    assert 'archive delivery' in home.rich_text
-    assert '/get' not in home.rich_text
-    help_page = overview(None, Theme(worker_plugins=('filestore',)), active=active, help_mode=True)
-    assert '/genlink' in help_page.rich_text and '/get' not in help_page.rich_text
-    for value in (ctx(scope='main'), ctx(plugins=('filestore', 'linkshare'))):
-        original, _ = filestore.build(value)
-        assert 'get' in original.commands and 'genlink' not in original.commands
+def test_archive_compatibility_has_no_creation_commands_in_any_bot_mode():
+    for value in (ctx(), ctx(scope='main'), ctx(plugins=('filestore', 'linkshare'))):
+        manifest, handlers = filestore.build(value)
+        assert manifest.commands == () and handlers == {}
+        registry = PluginRegistry()
+        registry.register(manifest, handlers)
+        assert registry.active_commands() == []
+        assert value.deeplinks.handles('archive_' + 'a'*32)
+        assert filestore.extra_handlers(value) == []
+        assert not hasattr(value, '_filestore_conversation')
+        assert commands('filestore', set()) == ()
+        for help_mode in (False, True):
+            home = overview(None, Theme(worker_plugins=('filestore',)), active=set(), help_mode=help_mode)
+            assert 'creation is retired' in home.rich_text
+            assert '/get' not in home.rich_text and '/genlink' not in home.rich_text
     assert 'genlink' in linkshare.MANIFEST.commands
 
 
 @pytest.mark.asyncio
-async def test_single_archive_prompt_finishes_once_and_checks_identity():
+async def test_retired_single_archive_prompt_never_admits_a_forwarded_item():
     generate = AsyncMock()
     flow = ArchiveConversation(context(), generate)
-    await flow.start(None, request('/genlink'), 'genlink')
-    assert flow.state['mode'] == 'genlink'
-    wrong = request('', 22)
-    wrong.forward_from_chat, wrong.forward_from_message_id = NS(id=-100), 10
-    await flow.receive(None, wrong)
-    generate.assert_not_awaited()
-    item = request('')
-    item.forward_from_chat, item.forward_from_message_id = NS(id=-100), 10
-    await flow.receive(None, item)
-    assert generate.await_args.args[1].text == '/custom_batch 10 10'
-    assert flow.state is None
-    await flow.receive(None, item)
-    assert generate.await_count == 1
-
-
-@pytest.mark.asyncio
-async def test_clone_genlink_is_private_owner_only_and_bounded():
-    value = ctx()
-    _, handlers = filestore.build(value)
-    for message in (request('/genlink', 22), request('/genlink 1 2')):
-        await handlers['genlink'](None, message)
-        assert value._filestore_conversation.state is None
     start = request('/genlink')
-    await handlers['genlink'](None, start)
-    assert 'archive' in str(start.reply.await_args.args[0]).lower()
-    await value._filestore_conversation.receive(None, request('/cancel'))
-    assert value._filestore_conversation.state is None
+    assert await flow.start(None, start, 'genlink') is False
+    assert 'permanently removed' in str(start.reply.await_args.args[0])
+    for uid in (11, 22):
+        item = request('', uid=uid)
+        item.forward_from_chat, item.forward_from_message_id = NS(id=-100), 10
+        assert await flow.receive(None, item) is False
+        assert flow.state is None
+    generate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_clone_genlink_creates_real_scoped_archive_ticket():
+async def test_retired_clone_genlink_has_no_private_or_foreign_owner_entrypoint():
+    value = ctx()
+    manifest, handlers = filestore.build(value)
+    assert not {'genlink', 'batch', 'custom_batch', 'get'} & set(handlers)
+    assert manifest.commands == ()
+    assert filestore.extra_handlers(value) == []
+    assert not hasattr(value, '_filestore_conversation')
+
+
+@pytest.mark.asyncio
+async def test_existing_clone_archive_ticket_redeems_without_reintroducing_creation():
     import os
     import uuid
     from agent.platform.db import Database
+    from agent.platform.archive_links import create
     from test_archive_links import client
     if not os.environ.get('AGENT_TEST_DATABASE_URL'):
         pytest.skip('Database required')
@@ -85,17 +76,15 @@ async def test_clone_genlink_creates_real_scoped_archive_ticket():
         value = ctx()
         value.db = db
         _, handlers = filestore.build(value)
+        assert handlers == {} and filestore.extra_handlers(value) == []
+        # Fixture for a ticket issued before retirement, not a bot creation path.
+        token = await create(value, 11, -100, 10, 10)
         bot = client()
-        bot.get_messages.return_value = [NS(id=10)]
-        await handlers['genlink'](bot, request('/genlink'))
-        item = request('')
-        item.forward_from_chat, item.forward_from_message_id = NS(id=-100), 10
-        await value._filestore_conversation.receive(bot, item)
-        assert 'archive_' in str(item.reply.await_args.args[0])
-        async with db._pool.acquire() as conn:
-            row = await conn.fetchrow('SELECT first_id,last_id FROM agent_archive_links WHERE tenant=$1', scope)
-        assert tuple(row.values()) == (10, 10)
+        await value.deeplinks.dispatch(bot, request('/start', uid=22), 'archive_' + token)
+        bot.copy_message.assert_awaited_once_with(22, -100, 10)
         assert bot.get_chat_member.await_count == 2
-        assert value._filestore_conversation.state is None
+        async with db._pool.acquire() as conn:
+            assert await conn.fetchval('SELECT count(*) FROM agent_archive_links WHERE tenant=$1', scope) == 1
+        assert not hasattr(value, '_filestore_conversation')
     finally:
         await db.close()

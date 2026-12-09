@@ -77,6 +77,13 @@ class CloneManager:
         mandatory core is added by Agent's module selector. Credentials and
         resource destinations never fall through to the parent's values.
         """
+        from .catalog import FACTORY_TEMPLATES, worker_identity
+        if clone.factory_template and clone.factory_template not in FACTORY_TEMPLATES:
+            raise CloneError('Unknown factory template; review the saved clone configuration.')
+        try:
+            identity = worker_identity(clone)
+        except ValueError:
+            raise CloneError('Invalid clone presentation configuration.') from None
         selection = ()
         if clone.selected_plugins:
             from ...platform.selection import SelectionError
@@ -98,6 +105,7 @@ class CloneManager:
         return replace(
             self._settings,
             bot_token=clone.token,
+            worker_identity=identity,
             bot_id=clone.bot_id,
             link_secret=hashlib.sha256(clone.token.encode()).hexdigest(),
             session_name=f"agent_clone_{clone.bot_id}",
@@ -347,8 +355,9 @@ class CloneManager:
                 registry = getattr(bot, "registry", None)
                 if registry is not None and clone.selected_plugins:
                     manifests = {manifest.slug: manifest for manifest in registry.manifests()}
-                    if any(slug not in manifests or not manifests[slug].commands
-                           or not registry.is_enabled(slug) for slug in settings.plugins):
+                    # Commandless modules may provide gated deep-link handlers (archive compatibility).
+                    # Registration and enabled state, not slash-command count, prove installation.
+                    if any(slug not in manifests or not registry.is_enabled(slug) for slug in settings.plugins):
                         raise CloneError("A selected clone plugin is unavailable.")
                 self._states.move(clone.bot_id, State.STARTING)
                 await client.start()

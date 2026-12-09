@@ -374,23 +374,27 @@ def test_someone_else_cannot_press_your_button(tmp_path):
 # --- filestore ------------------------------------------------------------
 
 
-def test_get_without_an_id_is_usage(tmp_path):
+def test_retired_get_is_not_registered_without_an_id(tmp_path):
     ctx = make_ctx(tmp_path)
     _, commands = filestore.build(ctx)
     message = FakeMessage("/get")
-    run(commands["get"], message)
-    assert "Usage" in message.replies[0]
+    assert "get" not in commands
+    assert filestore.extra_handlers(ctx) == []
+    assert message.replies == []
 
 
-def test_get_refuses_a_file_that_is_not_yours(tmp_path):
+def test_retired_get_does_not_expose_or_remove_another_owners_file(tmp_path):
     ctx = make_ctx(tmp_path)
     _, commands = filestore.build(ctx)
     payload = tmp_path / "note.txt"
     payload.write_text("hello", encoding="utf-8")
     stored = ctx.storage.save_path(4242, payload, name="note.txt")
     message = FakeMessage(f"/get {stored.id}", uid=11)
-    run(commands["get"], message)
-    assert "not in your vault" in message.replies[0]
+    assert "get" not in commands
+    assert filestore.extra_handlers(ctx) == []
+    assert message.replies == []
+    assert ctx.storage.get(stored.id).owner_id == 4242
+    assert ctx.storage.path_for(stored).read_text() == "hello"
 
 
 # --- the runtime panel must not call an idle plugin "on" -------------------
